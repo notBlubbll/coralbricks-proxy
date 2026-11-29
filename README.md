@@ -286,11 +286,14 @@ pre-commit/post-commit retry matrix, null-field repair, mid-stream healing,
 non-stream passthrough, bulk-JSON conversion, stall retry, 200+8006 same-body
 retry, budget exhaustion surfacing the real error, patient TPM retry, vision
 handoff and caption caching, transient 503 retries, finish_reason injection,
-post-commit continuation, DSML conversion, buffer-mode scenarios, and the key
+post-commit continuation, DSML conversion, buffer-mode scenarios, the key
 pool + usage accounting cases (three keys registered, sessions pinned to
 distinct keys, usage recorded per request and per key, `/keys/reveal`
 loopback-only, `/usage/series` hourly buckets with a per-key split, key
-removal).
+removal), compaction safety (context error fast-fail, per-key concurrency
+failover, dedupe of identical in-flight compaction requests), and the
+compaction summary cases (code-like summary not retried, cut summary
+delivered).
 
 ## Desktop usage graph (optional)
 
@@ -314,6 +317,18 @@ failed-attempt count (`· failed: N`) while its streaming request is in flight.
 It polls this proxy's `/status` on `127.0.0.1:17332`. Copy it to
 `~/.config/opencode/plugins/working-timer/`, then run `opencode reload` and
 restart the desktop window.
+
+## Reload survival
+
+OpenCode re-imports a plugin module on every file save. The HTTP listener here
+is kept running across that (singleton `globalThis.__coralbricksProxyServer`),
+and every piece of mutable runtime state — the request/stream counters, the
+large-request dedupe map, the key pool, session pins and activity, the usage
+ring and the vision cache — lives in a `globalThis.__coralbricks*` slot too, so
+a reload re-uses the live objects instead of resetting them. Key-pool arrays are
+mutated in place (`replaceArray`) rather than reassigned, which would break the
+binding. Verified: importing this module twice in one process (what a reload
+does) keeps keys and counters intact.
 
 ## Operational notes
 

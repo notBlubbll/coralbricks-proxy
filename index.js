@@ -144,6 +144,19 @@
 //      (loopback only), GET /usage reports per-model and per-key tokens, cost,
 //      TTFB and tok/s over 24u/24h/7d/30d/all. Streaming chat calls get
 //      stream_options.include_usage so the upstream returns real token counts.
+// rev: 3.1 — compaction safety: prompts over 800k estimated tokens are trimmed
+//      before the first attempt; context-overflow errors get one reactive trim
+//      then fail fast; concurrency-limit 429s and empty streams rotate to
+//      another pooled key; large tool-less prompts skip the tool-call
+//      heuristics; a cut compaction summary is delivered, not retried.
+// rev: 3.2 — identical large requests are coalesced (retries replay the
+//      in-flight generation's answer instead of occupying another key), and the
+//      retry pill hides 2xx statuses.
+// rev: 3.3 — reload survival (prism-proxy lesson): all mutable module-level
+//      runtime state (proxyState, largeInflight, keyPool, session pins/activity,
+//      usage ring, vision cache) now lives in globalThis slots, so an opencode
+//      reload re-uses the live objects instead of resetting them to empty while
+//      the listener keeps serving from the original instance.
 // Standalone: `bun index.js` runs the same server outside opencode with env
 // overrides CORALBRICKS_PROXY_PORT / CORALBRICKS_PROXY_UPSTREAM / CORALBRICKS_PROXY_KEY /
 // CORALBRICKS_PROXY_DEBUG=1 (verbose event tracing).
@@ -159,11 +172,18 @@ const TAG = "[coralbricks-proxy]";
 // Live request telemetry for GET /status (drives the working pill's retry
 // suffix). Streaming requests are tracked per-request so one stream's retry
 // state can never leak into another stream (or a concurrent image generation).
-const proxyState = { active: 0, streams: new Map(), streamSeq: 0, updated: 0 };
+// All mutable runtime state below lives in globalThis slots (the same pattern
+// as __coralbricksProxyServer): OpenCode re-imports this module on every file
+// save, and the HTTP listener keeps running from whichever instance first
+// created it. Without these slots a reload would reset every Map/array here to
+// empty while real traffic keeps mutating the original instance's copies, so
+// anything reading them through a freshly registered handler would see zeros.
+function replaceArray(arr, next) { arr.length = 0; arr.push(...next); return arr; }
+const proxyState = (globalThis.__coralbricksProxyState ||= { active: 0, streams: new Map(), streamSeq: 0, updated: 0 });
 // Large identical requests (OpenCode retrying the same compaction body while
 // the first copy is still generating) are coalesced: one generation runs and
 // the retries replay its buffered answer instead of occupying another key.
-const largeInflight = new Map();
+const largeInflight = (globalThis.__coralbricksLargeInflight ||= new Map());
 const UPSTREAM_DEFAULT = "https://inference.coralbricks.ai/v1";
 const LISTEN_HOST = "127.0.0.1";
 const PORT_DEFAULT = 17332;
@@ -216,7 +236,7 @@ const VISION_ENABLED = !/^(0|false|off)$/i.test(process.env.CORALBRICKS_PROXY_VI
 const VISION_MODEL = process.env.CORALBRICKS_PROXY_VISION_MODEL || VISION_MODEL_DEFAULT;
 const VISION_TARGETS = (process.env.CORALBRICKS_PROXY_VISION_TARGETS || VISION_TARGETS_DEFAULT).split(",").map((s) => s.trim()).filter(Boolean);
 const VISION_PROMPT = process.env.CORALBRICKS_PROXY_VISION_PROMPT || VISION_PROMPT_DEFAULT;
-const visionCache = new Map();
+const visionCache = (globalThis.__coralbricksVisionCache ||= new Map());
 function visionCacheGet(k) {
   const e = visionCache.get(k);
   if (!e) return null;
@@ -493,15 +513,15 @@ const KEYS_FILE = process.env.CORALBRICKS_PROXY_KEYS_FILE || path.join(PLUGIN_DI
 const LEGACY_KEYS_FILE = path.join(PLUGIN_DIR, ".coralbricks-keys.json");
 const MAX_KEYS = 8;
 const CORS_HEADERS = { "cache-control": "no-store", "access-control-allow-origin": "*" };
-let keyPool = [];
+const keyPool = (globalThis.__coralbricksKeyPool ||= []);
 // sessionId -> 1-based key slot. Persisted, so a restart does not reshuffle.
-const sessionKeyPins = new Map();
+const sessionKeyPins = (globalThis.__coralbricksSessionKeyPins ||= new Map());
 // A session counts toward its key's load only while it is live (seen in the
 // last half hour); pins themselves are forgotten after two weeks.
 const SESSION_LIVE_MS = 30 * 60 * 1000;
 const SESSION_PIN_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 // sessionId -> { last, active, requests, model }
-const sessionActivity = new Map();
+const sessionActivity = (globalThis.__coralbricksSessionActivity ||= new Map());
 
 function touchSession(sid, model) {
   const a = sessionActivity.get(sid) || { last: 0, active: 0, requests: 0, model: null };
@@ -566,7 +586,7 @@ function loadKeys() {
     }
   }
   const fromEnv = String(process.env.CORALBRICKS_PROXY_KEYS || "").split(",");
-  keyPool = [...new Set([...fromEnv, ...fromFile].map((k) => String(k || "").trim()).filter(Boolean))].slice(0, MAX_KEYS);
+  replaceArray(keyPool, [...new Set([...fromEnv, ...fromFile].map((k) => String(k || "").trim()).filter(Boolean))].slice(0, MAX_KEYS));
 
   if (migrate) {
     saveKeys();
@@ -670,7 +690,7 @@ const USAGE_FILE = process.env.CORALBRICKS_PROXY_USAGE_FILE || path.join(PLUGIN_
 const USAGE_LOG = process.env.CORALBRICKS_PROXY_USAGE_LOG
   || USAGE_FILE.replace(/\.json$/i, ".jsonl");
 const USAGE_LOG_MAX_BYTES = 5 * 1024 * 1024;
-const usage = { since: Date.now(), records: [], lifetime: {}, loaded: false };
+const usage = (globalThis.__coralbricksUsage ||= { since: Date.now(), records: [], lifetime: {}, loaded: false });
 
 // USD per 1M tokens. Mirrors what the same model costs on opencode-go
 // (`deepseek-v4.1-flash`, DeepSeek V4.1 Flash 1017): $0.15 in / $0.60 out /
@@ -1579,13 +1599,13 @@ async function startServer(upstreamBase, port, mode) {
         let body = {};
         try { body = JSON.parse(Buffer.concat(chunks2).toString("utf8") || "{}"); } catch {}
         if (Array.isArray(body.keys)) {
-          keyPool = [...new Set(body.keys.map((k) => String(k).trim()).filter(Boolean))].slice(0, MAX_KEYS);
+          replaceArray(keyPool, [...new Set(body.keys.map((k) => String(k).trim()).filter(Boolean))].slice(0, MAX_KEYS));
         } else if (Number.isInteger(body.set) && typeof body.key === "string" && body.key.trim()) {
           const n = body.set;
           if (n < 1 || n > MAX_KEYS) return sendJson(400, { error: `slot must be 1..${MAX_KEYS}` });
           while (keyPool.length < n) keyPool.push("");
           keyPool[n - 1] = body.key.trim();
-          keyPool = keyPool.filter(Boolean).slice(0, MAX_KEYS);
+          replaceArray(keyPool, keyPool.filter(Boolean).slice(0, MAX_KEYS));
         } else if (body.pin && typeof body.pin.session === "string" && Number.isInteger(body.pin.key)) {
           const slot = body.pin.key;
           if (slot < 1 || slot > keyPool.length) return sendJson(400, { error: `no key ${slot}; ${keyPool.length} configured` });

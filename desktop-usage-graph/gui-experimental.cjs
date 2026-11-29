@@ -11,7 +11,7 @@
 //
 // Plain DOM, no JSX and no build step: the panel builds its nodes once and
 // updates them in place.
-const { Plugin, Panel, MenuItem, Command, ComposerPill } = require("@opencode/plugin/gui");
+const { Plugin, Panel, MenuItem, Command, ComposerPill, Registry, Contract } = require("@opencode/plugin/gui");
 const { createSignal } = require("solid-js");
 
 // Live retry state from the proxy's /status, read by the composer pill.
@@ -837,9 +837,8 @@ module.exports = {
       // retry state while a request is being re-sent.
       const tickTimer = setInterval(() => setTick((n) => n + 1), 1000);
 
-      ctx.add(ComposerPill, {
-        id: "working",
-        order: 5,
+      const timer = {
+        id: "coralbricks",
         show: (input) => {
           tick();
           const seconds = elapsedSeconds(input.session);
@@ -861,8 +860,17 @@ module.exports = {
               ? (showCode
                 ? `${e.model || "request"} returned ${code}; the proxy is retrying`
                 : `${e.model || "request"} was cut early; the proxy is re-sending it`)
-              : "Session is running",
+              : "Coralbricks is working",
           };
+        },
+      };
+      ctx.add(Registry.define("prism-usage.working-providers"), timer);
+      const shared = ctx.use(Contract.define("prism-usage.working"));
+      ctx.add(ComposerPill, () => shared().status === "active" ? undefined : {
+        id: "working", order: 5,
+        show(input) {
+          const session = input.session;
+          if (session.server.data.session.get(session.id)?.model?.providerID === timer.id) return timer.show(input);
         },
       });
 
