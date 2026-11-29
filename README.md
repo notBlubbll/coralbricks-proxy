@@ -39,12 +39,14 @@ retries — the same body often succeeds on a later attempt.
 
 ## Install
 
-Copy the folder to your global plugin directory:
+One plugin package, both parts side by side. Copy the folder to your global
+plugin directory:
 
 ```
 ~/.config/opencode/plugins/coralbricks-proxy/
-  index.js
-  keys.json
+  index.js              # server: the proxy, key pool, usage accounting
+  gui-experimental.cjs  # desktop: the Coralbricks usage panel + working pill
+  keys.json             # real keys (git-ignored)
 ```
 
 OpenCode discovers plugins from that directory on server start — no config
@@ -155,7 +157,7 @@ same records bucketed over time for charting:
 
 Bucket size defaults to 1h for `24u`/`24h`, 6h for `7d`, 1d for `30d`/`all`
 (never more than 120 buckets); `bucket` overrides it, `slot` narrows to one key.
-This is what the `desktop-usage-graph` addon draws as a stacked per-key bar
+This is what the usage panel draws as a stacked per-key bar
 chart.
 
 ## Behavior
@@ -295,28 +297,45 @@ failover, dedupe of identical in-flight compaction requests), and the
 compaction summary cases (code-like summary not retried, cut summary
 delivered).
 
-## Desktop usage graph (optional)
+## Usage panel
 
-`desktop-usage-graph/` is an OpenCode Desktop GUI plugin
-(experimental `gui-experimental.cjs` API) that adds a **Coralbricks usage**
-side panel: a stacked per-key bar chart of requests/tokens/cost over 24u / 24h /
-7d / 30d / all, summary cards, a per-key legend, a sessions overview (which
-session uses which key, with the routed session marked `(this)`, state and a
-pin selector), a keys manager (show / edit / remove / add, pin to session) and
-a per-model table. It also shows the working timer plus retry state as a
-composer pill. Copy the folder to
-`~/.config/opencode/plugins/coralbricks-usage/`, then run `opencode reload` and
-restart the desktop window. See `desktop-usage-graph/README.md`.
+`gui-experimental.cjs` (shipped in this same package) is an OpenCode Desktop
+GUI plugin (experimental `gui-experimental.cjs` API) that adds a
+**Coralbricks usage** side panel: a stacked per-key bar chart of
+requests/tokens/cost over 24u / 24h / 7d / 30d / all, summary cards, a per-key
+legend, a sessions overview (which session uses which key, with the routed
+session marked `(this)` and its state), a keys manager (show / edit / remove /
+add, pin to session) and a per-model table. It also shows the working timer
+plus retry state as a composer pill. The Desktop loads the bundle from this
+package's directory; after installing or changing it, restart the desktop
+window.
 
 ## Desktop working timer (optional)
 
-`desktop-working-timer/` is a small OpenCode Desktop GUI plugin
+`desktop-working-timer/` is a small standalone OpenCode Desktop GUI plugin
 (experimental `gui-experimental.cjs` API) that shows `Working (20s)` as a
 composer pill while the routed session is running, plus that session's
 failed-attempt count (`· failed: N`) while its streaming request is in flight.
 It polls this proxy's `/status` on `127.0.0.1:17332`. Copy it to
 `~/.config/opencode/plugins/working-timer/`, then run `opencode reload` and
-restart the desktop window.
+restart the desktop window. Redundant with the pill shipped in
+`gui-experimental.cjs` — install one or the other, not both.
+
+## Upgrading from the split `coralbricks-proxy` + `coralbricks-usage` setup
+
+Earlier versions shipped the panel as a second, separate plugin directory
+(`coralbricks-usage`, a no-op server part plus its own `gui-experimental.cjs`).
+That layout is no longer maintained — the panel now lives in this same package.
+
+1. Copy `gui-experimental.cjs` from the old `coralbricks-usage` directory into
+   `~/.config/opencode/plugins/coralbricks-proxy/`.
+2. Delete `~/.config/opencode/plugins/coralbricks-usage/` once the panel works.
+3. Restart the desktop window so it loads the bundle from the new path.
+
+Unlike the prism equivalent, no `opencode service restart` is required here:
+this package has no RPC surface, the panel polls HTTP directly, and both the
+listener and all runtime state survive reloads (see "Reload survival" below).
+A plain `opencode reload` is enough for the server side.
 
 ## Reload survival
 

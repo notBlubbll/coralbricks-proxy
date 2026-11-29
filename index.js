@@ -157,6 +157,10 @@
 //      usage ring, vision cache) now lives in globalThis slots, so an opencode
 //      reload re-uses the live objects instead of resetting them to empty while
 //      the listener keeps serving from the original instance.
+// rev: 3.4 — merged package (prism-proxy lesson): the desktop panel
+//      (gui-experimental.cjs) ships in this same plugin directory instead of a
+//      separate coralbricks-usage plugin. One directory, one discovery, state
+//      files colocated.
 // Standalone: `bun index.js` runs the same server outside opencode with env
 // overrides CORALBRICKS_PROXY_PORT / CORALBRICKS_PROXY_UPSTREAM / CORALBRICKS_PROXY_KEY /
 // CORALBRICKS_PROXY_DEBUG=1 (verbose event tracing).
