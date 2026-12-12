@@ -120,6 +120,10 @@ function money(n) {
 const MODEL_NAMES = {
   "coralbricks/deepseek-v4.1-flash-value": "DeepSeek V4.1 Flash Value",
   "deepseek-v4.1-flash-value": "DeepSeek V4.1 Flash Value",
+  "coralbricks/deepseek-v4.1-flash-abliterated-value": "DeepSeek V4.1 FlashV",
+  "deepseek-v4.1-flash-abliterated-value": "DeepSeek V4.1 FlashV",
+  "coralbricks/amazon-ergo-1.0-value": "Amazon Ergo 1.0 Value",
+  "amazon-ergo-1.0-value": "Amazon Ergo 1.0 Value",
   "deepseek-v4.1-flash-standard": "DeepSeek V4.1 Flash",
   "deepseek-v4.1-flash": "DeepSeek V4.1 Flash",
 };
