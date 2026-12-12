@@ -118,16 +118,16 @@ function money(n) {
 // The proxy records the model id the client asked for; this keeps the table
 // readable without hiding unknown ids.
 const MODEL_NAMES = {
-  "coralbricks/deepseek-v4.1-flash-value": "DeepSeek V4.1 Flash Value",
-  "deepseek-v4.1-flash-value": "DeepSeek V4.1 Flash Value",
-  "coralbricks/deepseek-v4.1-flash-abliterated-value": "DeepSeek V4.1 FlashV",
-  "deepseek-v4.1-flash-abliterated-value": "DeepSeek V4.1 FlashV",
-  "coralbricks/deepseek-v4.1-flash-abliterated": "DeepSeek V4.1 FlashVA",
-  "deepseek-v4.1-flash-abliterated": "DeepSeek V4.1 FlashVA",
+  "coralbricks/deepseek-v4.1-flash-value": "DeepSeek V4.1 FlashV",
+  "deepseek-v4.1-flash-value": "DeepSeek V4.1 FlashV",
+  "coralbricks/deepseek-v4.1-flash-abliterated-value": "DeepSeek V4.1 FlashVA",
+  "deepseek-v4.1-flash-abliterated-value": "DeepSeek V4.1 FlashVA",
+  "coralbricks/deepseek-v4.1-flash": "DeepSeek V4.1 Flash(paid)",
+  "deepseek-v4.1-flash": "DeepSeek V4.1 Flash(paid)",
+  "coralbricks/deepseek-v4.1-flash-abliterated": "DeepSeek V4.1 FlashA(paid)",
+  "deepseek-v4.1-flash-abliterated": "DeepSeek V4.1 FlashA(paid)",
   "coralbricks/amazon-ergo-1.0-value": "Amazon Ergo 1.0 Value",
   "amazon-ergo-1.0-value": "Amazon Ergo 1.0 Value",
-  "deepseek-v4.1-flash-standard": "DeepSeek V4.1 Flash",
-  "deepseek-v4.1-flash": "DeepSeek V4.1 Flash",
 };
 const displayModel = (id) => MODEL_NAMES[id] || String(id || "");
 

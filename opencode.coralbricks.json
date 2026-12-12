@@ -11,7 +11,7 @@
     },
     "models": {
       "coralbricks/deepseek-v4.1-flash-value": {
-        "name": "DeepSeek V4.1 Flash Value",
+        "name": "DeepSeek V4.1 FlashV",
         "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
         "compatibility": { "reasoningField": "reasoning" },
         "limit": { "context": 1048576, "output": 32768 },
@@ -23,7 +23,7 @@
         ]
       },
       "coralbricks/deepseek-v4.1-flash-abliterated-value": {
-        "name": "DeepSeek V4.1 FlashV",
+        "name": "DeepSeek V4.1 FlashVA",
         "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
         "compatibility": { "reasoningField": "reasoning" },
         "limit": { "context": 1048576, "output": 32768 },
