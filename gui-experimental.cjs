@@ -429,16 +429,10 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
       const row = document.createElement("div");
       row.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr) 52px 50px 58px 26px;gap:5px;align-items:center";
 
-      const nameTag = document.createElement("span");
-      nameTag.textContent = current.name || "";
-      nameTag.title = current.name ? `name: ${current.name}` : "";
-      nameTag.style.cssText = "font-size:11px;opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:none";
-      const showName = (on) => {
-        nameTag.style.display = on && current.name ? "" : "none";
-        row.style.gridTemplateColumns = on && current.name
-          ? "minmax(0,1fr) 52px 50px 58px 26px 64px"
-          : "minmax(0,1fr) 52px 50px 58px 26px";
-      };
+      // input-group: the key field and the name suffix share one bordered box
+      // (Bootstrap-style addon). The name only appears while the key is shown.
+      const fieldWrap = document.createElement("div");
+      fieldWrap.style.cssText = "display:flex;align-items:center;min-width:0;height:26px;box-sizing:border-box;border:1px solid rgba(127,127,127,.35);border-radius:7px;overflow:hidden";
 
       const input = document.createElement("input");
       input.type = "password";
@@ -447,7 +441,15 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
       input.spellcheck = false;
       input.value = KEY_MASK;
       input.title = `key ${i}${current.name ? ` “${current.name}”` : ""} · ${current.hint} · ${current.sessions || 0} live session(s)`;
-      input.style.cssText = FIELD;
+      input.style.cssText = "flex:1;min-width:0;height:100%;box-sizing:border-box;padding:0 8px;border:none;outline:none;background:transparent;color:inherit;font:inherit;font-variant-numeric:tabular-nums";
+
+      const nameTag = document.createElement("span");
+      nameTag.textContent = current.name || "";
+      nameTag.title = current.name ? `name: ${current.name}` : "";
+      nameTag.style.cssText = "display:none;align-items:center;height:100%;padding:0 8px;border-left:1px solid rgba(127,127,127,.35);font-size:11px;opacity:.8;white-space:nowrap;flex:none";
+      const showName = (on) => { nameTag.style.display = on && current.name ? "flex" : "none"; };
+      fieldWrap.appendChild(input);
+      fieldWrap.appendChild(nameTag);
 
       const reveal = buttonEl("Show", `Show key ${i}`, "height:26px;padding:0 7px");
       reveal.onclick = async () => {
@@ -521,12 +523,11 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
       const delCell = buttonEl("×", `Remove key ${i}`, "height:26px;padding:0");
       delCell.onclick = () => saveKeys({ remove: i });
 
-      row.appendChild(input);
+      row.appendChild(fieldWrap);
       row.appendChild(reveal);
       row.appendChild(edit);
       row.appendChild(pinCell);
       row.appendChild(delCell);
-      row.appendChild(nameTag);
       keysList.appendChild(row);
     });
   }
