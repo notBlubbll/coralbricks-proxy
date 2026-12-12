@@ -423,6 +423,17 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
       const row = document.createElement("div");
       row.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr) 52px 50px 58px 26px;gap:5px;align-items:center";
 
+      const nameTag = document.createElement("span");
+      nameTag.textContent = current.name || "";
+      nameTag.title = current.name ? `name: ${current.name}` : "";
+      nameTag.style.cssText = "font-size:11px;opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:none";
+      const showName = (on) => {
+        nameTag.style.display = on && current.name ? "" : "none";
+        row.style.gridTemplateColumns = on && current.name
+          ? "minmax(0,1fr) 52px 50px 58px 26px 64px"
+          : "minmax(0,1fr) 52px 50px 58px 26px";
+      };
+
       const input = document.createElement("input");
       input.type = "password";
       input.readOnly = true;
@@ -439,6 +450,7 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
           input.type = "password";
           input.value = KEY_MASK;
           reveal.textContent = "Show";
+          showName(false);
           return;
         }
         try {
@@ -448,6 +460,7 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
           input.type = "text";
           input.value = j.key;
           reveal.textContent = "Hide";
+          showName(true);
         } catch (e) {
           keysNote.textContent = "reveal failed: " + ((e && e.message) || "unreachable");
         }
@@ -462,6 +475,7 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
         edit.textContent = "Edit";
         reveal.style.opacity = "1";
         reveal.disabled = false;
+        showName(false);
       };
       const edit = buttonEl("Edit", `Replace key ${i}`, "height:26px;padding:0 7px");
       edit.onclick = () => {
@@ -506,6 +520,7 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
       row.appendChild(edit);
       row.appendChild(pinCell);
       row.appendChild(delCell);
+      row.appendChild(nameTag);
       keysList.appendChild(row);
     });
   }
