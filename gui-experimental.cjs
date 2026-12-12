@@ -120,8 +120,8 @@ function money(n) {
 const MODEL_NAMES = {
   "coralbricks/deepseek-v4.1-flash-value": "DeepSeek V4.1 FlashV",
   "deepseek-v4.1-flash-value": "DeepSeek V4.1 FlashV",
-  "coralbricks/deepseek-v4.1-flash-abliterated-value": "DeepSeek V4.1 FlashVA",
-  "deepseek-v4.1-flash-abliterated-value": "DeepSeek V4.1 FlashVA",
+  "coralbricks/deepseek-v4.1-flash-abliterated-value": "DeepSeek V4.1 FlashAV",
+  "deepseek-v4.1-flash-abliterated-value": "DeepSeek V4.1 FlashAV",
   "coralbricks/deepseek-v4.1-flash": "DeepSeek V4.1 Flash(paid)",
   "deepseek-v4.1-flash": "DeepSeek V4.1 Flash(paid)",
   "coralbricks/deepseek-v4.1-flash-abliterated": "DeepSeek V4.1 FlashA(paid)",
