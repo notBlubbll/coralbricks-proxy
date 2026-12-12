@@ -1,9 +1,10 @@
 {
   "keys": [
+    { "key": "cb_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "name": "primary" },
     "cb_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-    "cb_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-    "cb_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    { "key": "cb_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "name": "backup" }
   ],
+  "names": [],
   "pins": {},
   "seen": {}
 }

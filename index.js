@@ -518,6 +518,7 @@ const LEGACY_KEYS_FILE = path.join(PLUGIN_DIR, ".coralbricks-keys.json");
 const MAX_KEYS = 8;
 const CORS_HEADERS = { "cache-control": "no-store", "access-control-allow-origin": "*" };
 const keyPool = (globalThis.__coralbricksKeyPool ||= []);
+const keyNames = (globalThis.__coralbricksKeyNames ||= []);
 // sessionId -> 1-based key slot. Persisted, so a restart does not reshuffle.
 const sessionKeyPins = (globalThis.__coralbricksSessionKeyPins ||= new Map());
 // A session counts toward its key's load only while it is live (seen in the
@@ -554,6 +555,16 @@ function remapPinsAfterRemoval(removed) {
   }
 }
 
+function normalizeKeyEntry(e) {
+  if (typeof e === "string") return { key: String(e || "").trim(), name: null };
+  if (e && typeof e === "object") {
+    const key = String(e.key || e.value || e.token || e.secret || "").trim();
+    const rawName = e.name || e.label || e.title || e.id || null;
+    return { key, name: rawName ? String(rawName).trim() : null };
+  }
+  return { key: String(e || "").trim(), name: null };
+}
+
 function loadKeys() {
   let fromFile = [];
   let migrate = false;
@@ -562,9 +573,11 @@ function loadKeys() {
     source = LEGACY_KEYS_FILE;
     migrate = true;
   }
+  let fromFileNames = null;
   try {
-    const j = JSON.parse(fs.readFileSync(source, "utf8"));
-    if (Array.isArray(j.keys)) fromFile = j.keys;
+    const j = JSON.parse(fs.readFileSync(source, "utf8").replace(/^\uFEFF/, ""));
+    if (Array.isArray(j.keys)) fromFile = j.keys.map(normalizeKeyEntry);
+    if (Array.isArray(j.names)) fromFileNames = j.names;
     if (j && typeof j.pins === "object" && j.pins) {
       for (const [sid, slot] of Object.entries(j.pins)) {
         if (typeof sid === "string" && Number.isInteger(slot)) sessionKeyPins.set(sid, slot);
@@ -574,6 +587,10 @@ function loadKeys() {
       for (const [sid, ts] of Object.entries(j.seen)) {
         if (Number.isFinite(ts)) sessionActivity.set(sid, { last: ts, active: 0, requests: 0, model: null });
       }
+    }
+    // optional name map: { "1": "name" } or { "<key>": "name" }
+    if (j && j.names && typeof j.names === "object" && !Array.isArray(j.names)) {
+      fromFileNames = j.names;
     }
   } catch {}
   {
@@ -589,8 +606,31 @@ function loadKeys() {
       }
     }
   }
-  const fromEnv = String(process.env.CORALBRICKS_PROXY_KEYS || "").split(",");
-  replaceArray(keyPool, [...new Set([...fromEnv, ...fromFile].map((k) => String(k || "").trim()).filter(Boolean))].slice(0, MAX_KEYS));
+  const fromEnv = String(process.env.CORALBRICKS_PROXY_KEYS || "").split(",").map((k) => ({ key: String(k || "").trim(), name: null }));
+  if (Array.isArray(fromFileNames)) {
+    fromFile = fromFile.map((e, i) => ({ key: e.key, name: e.name || (fromFileNames[i] ? String(fromFileNames[i]).trim() : null) }));
+  } else if (fromFileNames && typeof fromFileNames === "object") {
+    fromFile = fromFile.map((e, i) => {
+      const bySlot = fromFileNames[String(i + 1)];
+      const byKey = fromFileNames[e.key];
+      const n = bySlot || byKey;
+      return { key: e.key, name: e.name || (n ? String(n).trim() : null) };
+    });
+  }
+  const seenKeys = new Set();
+  const keys = [];
+  const names = [];
+  for (const e of [...fromEnv, ...fromFile]) {
+    const k = String(e.key || "").trim();
+    if (!k) continue;
+    if (seenKeys.has(k)) continue;
+    seenKeys.add(k);
+    keys.push(k);
+    names.push(e.name ? String(e.name).trim() : null);
+    if (keys.length >= MAX_KEYS) break;
+  }
+  replaceArray(keyPool, keys);
+  replaceArray(keyNames, names);
 
   if (migrate) {
     saveKeys();
@@ -611,7 +651,10 @@ function saveKeys() {
       const a = sessionActivity.get(sid);
       if (a && a.last) seen[sid] = a.last;
     }
-    fs.writeFileSync(KEYS_FILE, JSON.stringify({ keys: keyPool, pins, seen }, null, 2) + "\n", "utf8");
+    const namesOut = keyNames.map((n) => (n ? String(n).trim() : null));
+    const payload = { keys: keyPool, pins, seen };
+    if (namesOut.some((n) => n)) payload.names = namesOut;
+    fs.writeFileSync(KEYS_FILE, JSON.stringify(payload, null, 2) + "\n", "utf8");
     try { fs.chmodSync(KEYS_FILE, 0o600); } catch {}
   } catch (e) {
     log(`could not save keys: ${e?.message || e}`);
@@ -668,7 +711,8 @@ function keysReport() {
   }
   sessions.sort((x, y) => (y.active > 0) - (x.active > 0) || x.idleMs - y.idleMs);
   return {
-    keys: keyPool.map((k, i) => ({ index: i + 1, hint: maskKey(k), sessions: live[i] || 0 })),
+    keys: keyPool.map((k, i) => ({ index: i + 1, hint: maskKey(k), name: keyNames[i] || null, sessions: live[i] || 0 })),
+    pins,
     pins,
     sessions,
     max: MAX_KEYS,
@@ -1603,13 +1647,36 @@ async function startServer(upstreamBase, port, mode) {
         let body = {};
         try { body = JSON.parse(Buffer.concat(chunks2).toString("utf8") || "{}"); } catch {}
         if (Array.isArray(body.keys)) {
-          replaceArray(keyPool, [...new Set(body.keys.map((k) => String(k).trim()).filter(Boolean))].slice(0, MAX_KEYS));
+          const normalized = body.keys.map(normalizeKeyEntry);
+          const seen = new Set();
+          const ks = [];
+          const ns = [];
+          for (const e of normalized) {
+            const k = String(e.key || "").trim();
+            if (!k || seen.has(k)) continue;
+            seen.add(k);
+            ks.push(k);
+            ns.push(e.name || null);
+            if (ks.length >= MAX_KEYS) break;
+          }
+          // optional parallel names array
+          if (Array.isArray(body.names)) {
+            for (let i = 0; i < ks.length && i < body.names.length; i++) {
+              if (body.names[i]) ns[i] = String(body.names[i]).trim();
+            }
+          }
+          replaceArray(keyPool, ks);
+          replaceArray(keyNames, ns);
         } else if (Number.isInteger(body.set) && typeof body.key === "string" && body.key.trim()) {
           const n = body.set;
           if (n < 1 || n > MAX_KEYS) return sendJson(400, { error: `slot must be 1..${MAX_KEYS}` });
-          while (keyPool.length < n) keyPool.push("");
+          while (keyPool.length < n) { keyPool.push(""); keyNames.push(null); }
           keyPool[n - 1] = body.key.trim();
+          keyNames[n - 1] = body.name ? String(body.name).trim() : (keyNames[n - 1] || null);
           replaceArray(keyPool, keyPool.filter(Boolean).slice(0, MAX_KEYS));
+          // keep names aligned after compaction
+          while (keyNames.length > keyPool.length) keyNames.pop();
+          while (keyNames.length < keyPool.length) keyNames.push(null);
         } else if (body.pin && typeof body.pin.session === "string" && Number.isInteger(body.pin.key)) {
           const slot = body.pin.key;
           if (slot < 1 || slot > keyPool.length) return sendJson(400, { error: `no key ${slot}; ${keyPool.length} configured` });
@@ -1623,10 +1690,28 @@ async function startServer(upstreamBase, port, mode) {
           if (keyPool.includes(k)) return sendJson(409, { error: "key already configured" });
           if (keyPool.length >= MAX_KEYS) return sendJson(409, { error: `at most ${MAX_KEYS} keys` });
           keyPool.push(k);
+          keyNames.push(body.name ? String(body.name).trim() : null);
         } else if (Number.isInteger(body.remove) && body.remove >= 1) {
           if (body.remove <= keyPool.length) {
             keyPool.splice(body.remove - 1, 1);
+            keyNames.splice(body.remove - 1, 1);
             remapPinsAfterRemoval(body.remove);
+          }
+        } else if (Number.isInteger(body.rename) && body.rename >= 1 && body.rename <= keyPool.length) {
+          keyNames[body.rename - 1] = body.name ? String(body.name).trim() : null;
+        } else if (body.names && typeof body.names === "object" && !Array.isArray(body.names)) {
+          for (const [slotOrKey, nm] of Object.entries(body.names)) {
+            let idx = -1;
+            if (/^\d+$/.test(slotOrKey)) {
+              idx = Number(slotOrKey) - 1;
+            } else {
+              idx = keyPool.indexOf(String(slotOrKey).trim());
+            }
+            if (idx >= 0 && idx < keyNames.length) keyNames[idx] = nm ? String(nm).trim() : null;
+          }
+        } else if (Array.isArray(body.names)) {
+          for (let i = 0; i < keyNames.length && i < body.names.length; i++) {
+            if (body.names[i] !== undefined) keyNames[i] = body.names[i] ? String(body.names[i]).trim() : null;
           }
         } else {
           return sendJson(400, { error: 'send {"keys":[...]}, {"add":"<key>"}, {"remove":<slot>} or {"set":<slot>,"key":"<key>"}' });
@@ -1673,7 +1758,7 @@ async function startServer(upstreamBase, port, mode) {
         updated: proxyState.updated,
         sessions,
         keys: keyPool.length,
-        keySlots: keyPool.map((k, i) => ({ index: i + 1, hint: maskKey(k), sessions: live[i] || 0 })),
+        keySlots: keyPool.map((k, i) => ({ index: i + 1, hint: maskKey(k), name: keyNames[i] || null, sessions: live[i] || 0 })),
         usage: {
           since: usage.since,
           today: windowStats(null, Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate())),

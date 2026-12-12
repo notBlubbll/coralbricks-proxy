@@ -429,7 +429,7 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
       input.autocomplete = "off";
       input.spellcheck = false;
       input.value = KEY_MASK;
-      input.title = `key ${i} · ${current.hint} · ${current.sessions || 0} live session(s)`;
+      input.title = `key ${i}${current.name ? ` “${current.name}”` : ""} · ${current.hint} · ${current.sessions || 0} live session(s)`;
       input.style.cssText = FIELD;
 
       const reveal = buttonEl("Show", `Show key ${i}`, "height:26px;padding:0 7px");
@@ -658,7 +658,7 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
       const dot = document.createElement("span");
       dot.style.cssText = `width:9px;height:9px;border-radius:50%;background:${colorFor(k.index)};flex:none;opacity:.9`;
       const name = document.createElement("span");
-      name.textContent = `Key ${k.index} · ${k.hint}`;
+      name.textContent = `Key ${k.index}${k.name ? ` “${k.name}”` : ""} · ${k.hint}`;
       name.style.cssText = "min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
       name.title = `${k.sessions || 0} live session(s)`;
       const val = document.createElement("span");

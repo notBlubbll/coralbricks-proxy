@@ -14,14 +14,15 @@ The request body (including the model id) is forwarded byte-exact apart from
 `stream_options.include_usage`, which is added to streaming chat calls so the
 upstream returns its token counts.
 
-> coralbricks currently serves exactly one model:
-> `coralbricks/deepseek-v4.1-flash-value` (1,048,576 context, tools, images).
-> Reasoning efforts: `/v1/models` advertises **low / high / max**, with `none`
-> disabling thinking; an unsupported value (`ultra`) is rejected with a 400 that
-> lists exactly those four. **`xhigh` is accepted (HTTP 200) but not
-> advertised** — measured reasoning-token budgets land in the same tier as
-> `max`, so the sample config exposes `xhigh` as an alias of `max`. `minimal`
-> and `medium` are also silently accepted and behave like `low`/`high`.
+> coralbricks currently serves (among others):
+> - `coralbricks/deepseek-v4.1-flash-value`
+> - `coralbricks/deepseek-v4.1-flash-abliterated-value`
+> - `coralbricks/amazon-ergo-1.0-value`
+> (all 1,048,576 context). Reasoning efforts: `/v1/models` advertises
+> **low / high / max** (ergo: **high** only), with `none` disabling thinking.
+> **`xhigh` is accepted (HTTP 200) but not advertised** — measured
+> reasoning-token budgets land in the same tier as `max`, so the sample config
+> exposes `xhigh` as an alias of `max`.
 
 ## Why
 
@@ -112,6 +113,36 @@ never used upstream. Keep a real key there only if you disable the pool.
 | `POST /keys` `{"pin":{"session":"ses_…","key":3}}` | force a session onto a key |
 | `POST /keys` `{"unpin":"ses_…"}` | forget a pin |
 | `GET /keys/reveal?slot=N` | full key value — loopback only, refused to browser origins |
+
+## Named keys
+
+Keys can carry an optional display name. In `keys.json` each entry may be
+either a plain string or an object with `key` and `name`:
+
+```json
+{
+  "keys": [
+    { "key": "cb_...", "name": "primary" },
+    "cb_...",
+    { "key": "cb_...", "name": "backup" }
+  ],
+  "pins": {},
+  "seen": {}
+}
+```
+
+A parallel `names` array (or a `names` object keyed by slot or key value)
+is also accepted. Names are returned by `GET /keys` and `/status` (`keySlots`)
+and shown in the usage panel. Manage them at runtime:
+
+- `POST /keys {"rename":2,"name":"backup"}` — rename slot 2
+- `POST /keys {"names":{"1":"primary","cb_...":"backup"}}` — rename by slot or key
+- `POST /keys {"names":["primary",null,"backup"]}` — set all at once
+- `POST /keys {"set":2,"key":"cb_...","name":"backup"}` — set key + name
+- `POST /keys {"add":"cb_...","name":"backup"}` — append a named key
+
+Names are optional and backward compatible: a file with a plain string array
+loads exactly as before.
 
 ## Usage tracking
 

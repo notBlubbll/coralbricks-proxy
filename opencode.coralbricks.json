@@ -21,6 +21,27 @@
           { "id": "xhigh", "settings": { "reasoningEffort": "max" } },
           { "id": "max", "settings": { "reasoningEffort": "max" } }
         ]
+      },
+      "coralbricks/deepseek-v4.1-flash-abliterated-value": {
+        "name": "DeepSeek V4.1 Flash Abliterated Value",
+        "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+        "compatibility": { "reasoningField": "reasoning" },
+        "limit": { "context": 1048576, "output": 32768 },
+        "variants": [
+          { "id": "low", "settings": { "reasoningEffort": "low" } },
+          { "id": "high", "settings": { "reasoningEffort": "high" } },
+          { "id": "xhigh", "settings": { "reasoningEffort": "max" } },
+          { "id": "max", "settings": { "reasoningEffort": "max" } }
+        ]
+      },
+      "coralbricks/amazon-ergo-1.0-value": {
+        "name": "Amazon Ergo 1.0 Value",
+        "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+        "compatibility": { "reasoningField": "reasoning" },
+        "limit": { "context": 1048576, "output": 32768 },
+        "variants": [
+          { "id": "high", "settings": { "reasoningEffort": "high" } }
+        ]
       }
     }
   }
