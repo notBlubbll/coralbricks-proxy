@@ -164,6 +164,7 @@ function keyMetric(kb, metric) {
 function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
   const seriesUrl = endpoint.replace(/\/usage\/?$/, "/usage/series");
   const keysUrl = endpoint.replace(/\/usage\/?$/, "/keys");
+  const statusUrl = endpoint.replace(/\/usage\/?$/, "/status");
   const sessionId = () => {
     try { return typeof getSessionId === "function" ? getSessionId() : null; } catch { return null; }
   };
@@ -193,6 +194,7 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
     series: null,
     usage: null,
     keyReport: { keys: [], pins: {}, sessions: [] },
+    status: null,
     error: null,
     keySig: "",
     keysOpen: false,
@@ -540,9 +542,22 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
   // same order as the original proxy panel.
   root.appendChild(sessionsBox);
 
+  // ---- recent errors ------------------------------------------------------
+  // Same idea as prism-proxy's box: every dropped connection / upstream error
+  // the proxy recorded (it keeps retrying) is listed with time, status, model
+  // and the request id that also appears in .coralbricks-proxy.log.
+  const errorsBox = document.createElement("details");
+  errorsBox.style.cssText = "border-top:" + BORDER + ";padding-top:8px";
+  const errorsHeading = document.createElement("summary");
+  errorsHeading.style.cssText = "cursor:pointer;font-size:11px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;opacity:.55";
+  const errorsList = document.createElement("ul");
+  errorsList.style.cssText = "margin:6px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:3px;font-size:11px;user-select:text;-webkit-user-select:text";
+  errorsBox.append(errorsHeading, errorsList);
+
   const footer = document.createElement("div");
   footer.style.cssText = "margin-top:auto;padding-top:6px;opacity:.45;font-size:11px";
   footer.textContent = endpoint;
+  root.appendChild(errorsBox);
   root.appendChild(footer);
   root.appendChild(keysBox);
 
@@ -791,12 +806,37 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
     sessionsList.appendChild(tbl);
   }
 
+  function paintErrors() {
+    const errors = (state.status && state.status.recentErrors) || [];
+    const sig = JSON.stringify(errors);
+    if (sig === state.errorSig) return;
+    state.errorSig = sig;
+    errorsBox.hidden = !errors.length;
+    errorsHeading.textContent = errors.length
+      ? `Recent errors (${errors.length}) · last ${errors[0].status ? "HTTP " + errors[0].status : errors[0].kind}`
+      : "Recent errors";
+    errorsList.replaceChildren(...errors.map((error) => {
+      const row = document.createElement("li");
+      const bits = [
+        new Date(error.at).toLocaleTimeString(),
+        error.status ? `HTTP ${error.status}` : error.kind,
+        error.model ? displayModel(error.model) : null,
+        error.reqId ? `rid ${error.reqId}` : null,
+        error.attempt ? `attempt ${error.attempt}` : null,
+      ];
+      row.textContent = bits.filter(Boolean).join(" · ");
+      row.title = [error.detail, error.sessionID ? `session ${error.sessionID}` : ""].filter(Boolean).join("\n");
+      return row;
+    }));
+  }
+
   function paint() {
     paintChart();
     paintCards();
     paintLegend();
     paintSessions();
     paintTable();
+    paintErrors();
     paintKeysOpen();
     const report = state.keyReport || {};
     if (state.keysOpen && !state.editingKey) {
@@ -813,14 +853,16 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
 
   async function refresh() {
     try {
-      const [seriesRes, usageRes, keysRes] = await Promise.all([
+      const [seriesRes, usageRes, keysRes, statusRes] = await Promise.all([
         fetch(`${seriesUrl}?window=${encodeURIComponent(state.win)}`, { cache: "no-store" }),
         fetch(endpoint, { cache: "no-store" }),
         fetch(keysUrl, { cache: "no-store" }).catch(() => null),
+        fetch(statusUrl, { cache: "no-store" }).catch(() => null),
       ]);
       state.series = seriesRes.ok ? await seriesRes.json() : null;
       state.usage = usageRes.ok ? await usageRes.json() : null;
       state.keyReport = keysRes && keysRes.ok ? await keysRes.json() : { keys: [], pins: {}, sessions: [] };
+      state.status = statusRes && statusRes.ok ? await statusRes.json() : null;
       state.error = state.series ? null : "proxy unreachable";
     } catch (e) {
       state.error = String(e && e.message ? e.message : e);

@@ -183,7 +183,29 @@ const TAG = "[coralbricks-proxy]";
 // empty while real traffic keeps mutating the original instance's copies, so
 // anything reading them through a freshly registered handler would see zeros.
 function replaceArray(arr, next) { arr.length = 0; arr.push(...next); return arr; }
-const proxyState = (globalThis.__coralbricksProxyState ||= { active: 0, streams: new Map(), streamSeq: 0, updated: 0 });
+const proxyState = (globalThis.__coralbricksProxyState ||= { active: 0, streams: new Map(), streamSeq: 0, reqSeq: 0, updated: 0 });
+// Recent upstream failures, newest first (bounded). Same idea as prism-proxy's
+// recentErrors: surfaced by /status and the desktop panel, so a dropped
+// connection or an upstream error is visible even while the proxy keeps
+// retrying. Each record carries the time, the upstream status, the model, the
+// session and the request id (reqId) that appears in the log file too.
+const recentErrors = (globalThis.__coralbricksRecentErrors ||= []);
+const MAX_RECENT_ERRORS = 20;
+function recordError(kind, detail, opts = {}) {
+  const rec = {
+    at: Date.now(),
+    kind: String(kind || "error"),
+    status: Number.isFinite(opts.status) ? opts.status : null,
+    model: opts.model || null,
+    sessionID: opts.sessionId || null,
+    reqId: opts.reqId || null,
+    attempt: Number.isFinite(opts.attempt) ? opts.attempt : null,
+    detail: String(detail || "").slice(0, 300),
+  };
+  recentErrors.unshift(rec);
+  if (recentErrors.length > MAX_RECENT_ERRORS) recentErrors.length = MAX_RECENT_ERRORS;
+  return rec;
+}
 // Large identical requests (OpenCode retrying the same compaction body while
 // the first copy is still generating) are coalesced: one generation runs and
 // the retries replay its buffered answer instead of occupying another key.
@@ -1746,7 +1768,7 @@ async function startServer(upstreamBase, port, mode) {
         if (s.sessionId) {
           const cur = sessions[s.sessionId];
           if (!cur || s.retries > cur.retries || (s.retries === cur.retries && s.updated > cur.updated)) {
-            sessions[s.sessionId] = { retries: s.retries, attempts: s.attempts, status: s.status ?? null, model: s.model, updated: s.updated, key: s.keySlot || 0 };
+            sessions[s.sessionId] = { retries: s.retries, attempts: s.attempts, status: s.status ?? null, model: s.model, updated: s.updated, key: s.keySlot || 0, reqId: s.reqId || null };
           }
         }
       }
@@ -1761,6 +1783,7 @@ async function startServer(upstreamBase, port, mode) {
         model: best ? best.model : null,
         updated: proxyState.updated,
         sessions,
+        recentErrors,
         keys: keyPool.length,
         keySlots: keyPool.map((k, i) => ({ index: i + 1, hint: maskKey(k), name: keyNames[i] || null, sessions: live[i] || 0 })),
         usage: {
@@ -1833,6 +1856,16 @@ async function startServer(upstreamBase, port, mode) {
     const sessionId = String(
       req.headers["x-opencode-session-id"] || req.headers["x-opencode-session"] || req.headers["x-session-id"] || "",
     ) || null;
+    // Short per-request id: it appears in the log line below, in every retry
+    // error line for this request, and in the recentErrors records that
+    // /status and the desktop panel display.
+    proxyState.reqSeq = (proxyState.reqSeq || 0) + 1;
+    const reqId = `r${proxyState.reqSeq.toString(36)}-${Date.now().toString(36).slice(-4)}`;
+    const noteUpstreamError = (kind, detail, extra = {}) => {
+      const rec = recordError(kind, detail, { reqId, model, sessionId, ...extra });
+      log(`[${reqId}] upstream ${rec.kind}${rec.status ? ` ${rec.status}` : ""}: ${rec.detail}${rec.attempt ? ` (attempt ${rec.attempt})` : ""}`);
+      return rec;
+    };
     // Which credential this request goes out on. An explicit x-cb-key override
     // wins; otherwise the session's pinned key; also see the auth block below.
     let keySlot = keyPool.length > 0 ? keySlotForSession(sessionId) : 0;
@@ -1841,7 +1874,7 @@ async function startServer(upstreamBase, port, mode) {
     res.on("close", () => { if (sessionAct) sessionAct.active = Math.max(0, sessionAct.active - 1); });
     if (wantsStream) {
       streamId = ++proxyState.streamSeq;
-      proxyState.streams.set(streamId, { sessionId, keySlot, status: null, attempts: 1, retries: 0, model, updated: Date.now() });
+      proxyState.streams.set(streamId, { sessionId, keySlot, status: null, attempts: 1, retries: 0, model, reqId, updated: Date.now() });
       res.on("close", () => {
         proxyState.streams.delete(streamId);
         proxyState.updated = Date.now();
@@ -2085,7 +2118,7 @@ async function startServer(upstreamBase, port, mode) {
       }
     }
 
-    log(`req ${req.method} ${pathAndQuery} model=${model} stream=${wantsStream} bytes=${reqSize} max_tokens=${reqJson?.max_tokens ?? reqJson?.max_completion_tokens ?? "default"} session=${sessionId || "-"} key=${keySlot || "-"}${keySlot ? `(${maskKey(keyPool[keySlot - 1])})` : ""}`);
+    log(`req ${req.method} ${pathAndQuery} rid=${reqId} model=${model} stream=${wantsStream} bytes=${reqSize} max_tokens=${reqJson?.max_tokens ?? reqJson?.max_completion_tokens ?? "default"} session=${sessionId || "-"} key=${keySlot || "-"}${keySlot ? `(${maskKey(keyPool[keySlot - 1])})` : ""}`);
     if (clientGone && !drainAnyway) { stopEarlyHeaderTimer(); stopKeepalive(); log(`req ${pathAndQuery}: client gone, stop`); return; }
 
     let lastStatus = null;
@@ -2192,6 +2225,7 @@ async function startServer(upstreamBase, port, mode) {
           const text = await consumeBody(up);
           lastStatusBody = text;
           lastFailure = `status ${lastStatus}: ${snippet(text)}`;
+          noteUpstreamError("http", lastFailure, { status: lastStatus, attempt });
           const retryable = lastStatus === 429 || lastStatus === 408 || lastStatus >= 500;
           if (!retryable) { log(`attempt ${attempt}: ${lastFailure}`); break; } // deterministic 4xx: pass through now
           const patient = lastStatus === 429 || lastStatus === 413
@@ -2307,6 +2341,7 @@ async function startServer(upstreamBase, port, mode) {
           }
           lastFailure = `stream wanted but upstream ct=${ct} status=${lastStatus}: ${snippet(text)}`;
           log(`attempt ${attempt}: ${lastFailure}`);
+          noteUpstreamError("content-type", lastFailure, { status: lastStatus, attempt });
           // 200 + JSON error body (AiError 8006 "request body exceeds the
           // maximum supported size", rate-limit JSON): flaky per attempt —
           // the SAME body succeeds on a later retry — so retry patiently,
@@ -2906,6 +2941,7 @@ async function startServer(upstreamBase, port, mode) {
           }
           if (!bailed) lastFailure = `buffered stream failed (sawDone=${sawDone} sawFinish=${sawFinish} abrupt=${bufferAbrupt} failed=${bufferFailed} dsml=${unconvertibleDsml} incompleteEdit=${incompleteEdit} err=${lastErr?.message || lastErr || "none"})`;
           log(`req ${pathAndQuery}: buffered stream failed; retrying (${lastFailure})`);
+          noteUpstreamError("buffered-stream", lastFailure, { attempt });
           // A compaction summary that was cut mid-way is still a useful
           // summary. Deliver what arrived (with a synthetic finish) instead of
           // retrying a 700k-token prompt for minutes; the client can move on.
@@ -3031,6 +3067,7 @@ async function startServer(upstreamBase, port, mode) {
           lastFailure = `stream ended with no valid events (err=${lastErr?.message || lastErr || "none"})`;
         }
         log(`attempt ${attempt}: pre-commit failure: ${lastFailure}`);
+        noteUpstreamError(bailedRLFlag ? "rate-limit" : "stream", lastFailure, { attempt });
         // Context overflow: the same body can never succeed. Trim the prompt
         // and try again (twice at most), then hand the real error to the client
         // instead of burning the 10 hard retries on a deterministic failure.
@@ -3062,6 +3099,7 @@ async function startServer(upstreamBase, port, mode) {
       } catch (err) {
         lastFailure = `attempt error: ${err?.message || err}`;
         log(`attempt ${attempt}: ${lastFailure}`);
+        noteUpstreamError("connection", lastFailure, { attempt });
         try { up && up.destroy(); } catch {}
         if (clientGone && !drainAnyway) { stopEarlyHeaderTimer(); stopKeepalive(); return; }
         hardFailures++;
@@ -3073,6 +3111,7 @@ async function startServer(upstreamBase, port, mode) {
     // give-up path (only after MAX_RETRIES): surface the last failure
     if (BUFFER_UNTIL_COMPLETE) { try { res.write = rawWrite; } catch {} }
     log(`req ${pathAndQuery}: GIVING UP (attempts=${attemptsUsed}, hardFailures=${hardFailures}): ${lastFailure}`);
+    noteUpstreamError("give-up", lastFailure, { status: lastStatus, attempt: attemptsUsed });
     finishDedupe(null);
     // A visible, proxy-authored warning. Never dump the raw upstream error
     // (the desktop would show it as a broken stream and retry the turn), and

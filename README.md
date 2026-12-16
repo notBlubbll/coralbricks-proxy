@@ -207,6 +207,22 @@ synthesized, so the turn fails with a real message instead of a parse error.
 null-valued typed fields are stripped; `{"error":"str"}` is reshaped to
 `{"error":{"message":"str"}}`.
 
+### Recent errors
+
+Every failed upstream attempt is recorded with its time, kind (`http`,
+`connection`, `stream`, `rate-limit`, `buffered-stream`, `content-type`,
+`give-up`), HTTP status, model, session and a short request id. The same id is
+prefixed to that request's log lines in `.coralbricks-proxy.log`:
+
+```
+2026-12-16T10:00:00.000Z [r1-zlvq] upstream http 503: status 503: ... (attempt 2)
+```
+
+`GET /status` returns them newest-first (max 20) as `recentErrors`, and the
+desktop panel lists them under "Recent errors" with time, status, model and
+`rid`. Retrying behaviour is unchanged - the records are a window into what is
+being retried, not a change in policy.
+
 ### Compaction safety
 
 Coralbricks' real prompt ceiling is **1,048,448 tokens**, while OpenCode decides
