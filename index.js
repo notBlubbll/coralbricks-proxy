@@ -2865,7 +2865,9 @@ async function startServer(upstreamBase, port, mode) {
           }
         } catch (streamErr) {
           lastErr = streamErr;
-          log(`attempt ${attempt}: stream error: ${streamErr?.message || streamErr}`);
+          const raw = String(streamErr?.code || streamErr?.message || streamErr);
+          const kind = /ECONNRESET|EPIPE|ECONNREFUSED|socket hang up|other side closed|aborted|reset/i.test(raw) ? "connection" : "stream-error";
+          noteUpstreamError(kind, raw, { attempt });
         }
         if (BUFFER_UNTIL_COMPLETE) {
           try { res.write = rawWrite; } catch {}
@@ -3048,7 +3050,7 @@ async function startServer(upstreamBase, port, mode) {
             } else {
               const msg = `Upstream stream error: ${lastErr?.message || lastErr}`;
               try { res.write(`data: ${JSON.stringify({ error: { message: msg, type: "proxy_error", code: "proxy_stream_error" } })}\n\n`); } catch {}
-              log(`post-commit synth error: ${msg}`);
+              noteUpstreamError("post-commit", msg, { attempt });
               try { res.write("data: [DONE]\n\n"); } catch {}
             }
           }
