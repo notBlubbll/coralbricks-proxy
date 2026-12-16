@@ -1866,6 +1866,14 @@ async function startServer(upstreamBase, port, mode) {
       log(`[${reqId}] upstream ${rec.kind}${rec.status ? ` ${rec.status}` : ""}: ${rec.detail}${rec.attempt ? ` (attempt ${rec.attempt})` : ""}`);
       return rec;
     };
+    // A client that vanishes before the response finished (socket reset, app
+    // closed, abort) is not an upstream failure, but it explains a truncated
+    // turn, so record it too. Normal completion (writableEnded) is ignored.
+    res.on("close", () => {
+      if (res.writableEnded) return;
+      recordError("client-reset", "client closed the connection before the response finished", { reqId, model, sessionId });
+      log(`[${reqId}] client closed the connection before the response finished`);
+    });
     // Which credential this request goes out on. An explicit x-cb-key override
     // wins; otherwise the session's pinned key; also see the auth block below.
     let keySlot = keyPool.length > 0 ? keySlotForSession(sessionId) : 0;
