@@ -1357,6 +1357,72 @@ function collectImageParts(body) {
   return out;
 }
 
+// OpenCode appends its compaction instruction as the last user message (the
+// retry after a malformed summary has its own wording). A summary only needs
+// the text: upstream token estimators count inline images as huge inputs, so
+// screenshots in a long session push the compaction request over the input
+// limit ("input is too large ... reduce messages, history, tools or
+// attachments"). Drop every image part from compaction requests.
+const COMPACTION_MARKERS = [
+  "You MUST summarize the conversation above into a structured summary",
+  "Update the existing checkpoint in the conversation above into one consolidated summary",
+  "The previous response did not fill in the required summary template",
+];
+const COMPACTION_IMAGE_NOTE = "[image omitted during compaction]";
+
+function isCompactionRequestJson(json) {
+  if (!json || typeof json !== "object") return false;
+  let last = null;
+  if (Array.isArray(json.messages) && json.messages.length > 0) last = json.messages[json.messages.length - 1];
+  else if (Array.isArray(json.input) && json.input.length > 0) last = json.input[json.input.length - 1];
+  if (!last) return false;
+  const text = typeof last === "string" ? last : JSON.stringify(last);
+  return COMPACTION_MARKERS.some((m) => text.includes(m));
+}
+
+function compactionImageReplacement(part) {
+  return part && part.type === "input_image"
+    ? { type: "input_text", text: COMPACTION_IMAGE_NOTE }
+    : { type: "text", text: COMPACTION_IMAGE_NOTE };
+}
+
+function stripImageParts(node) {
+  let dropped = 0;
+  const walk = (value) => {
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i++) {
+        const v = value[i];
+        if (isImagePart(v)) { value[i] = compactionImageReplacement(v); dropped++; }
+        else if (v && typeof v === "object") walk(v);
+      }
+    } else if (value && typeof value === "object") {
+      for (const k of Object.keys(value)) {
+        const v = value[k];
+        if (isImagePart(v)) { value[k] = compactionImageReplacement(v); dropped++; }
+        else if (v && typeof v === "object") walk(v);
+      }
+    }
+  };
+  walk(node);
+  return dropped;
+}
+
+// Drops every image part from a compaction request body and returns the
+// rewritten buffer; any other body is returned untouched.
+function stripCompactionImages(body) {
+  let json;
+  try { json = JSON.parse(body.toString("utf8")); } catch { return body; }
+  if (!isCompactionRequestJson(json)) return body;
+  let dropped = 0;
+  for (const key of ["messages", "input", "system"]) {
+    if (json[key] && typeof json[key] === "object") dropped += stripImageParts(json[key]);
+  }
+  if (!dropped) return body;
+  const out = Buffer.from(JSON.stringify(json), "utf8");
+  log(`compaction: dropped ${dropped} image(s): ${body.length} -> ${out.length} bytes`);
+  return out;
+}
+
 // One non-streaming vision call against the same upstream + credentials.
 async function analyzeImage({ base, auth, url }) {
   const body = {
@@ -1875,7 +1941,19 @@ async function startServer(upstreamBase, port, mode) {
     // about the conversation, so tool-call heuristics must not treat its code
     // mentions as a broken file dump. OpenCode keeps the tool list in the
     // compaction request, so this cannot key off the tool list alone.
-    const compactionLike = reqSize > 1000000;
+    const isCompactionTurn = isCompactionRequestJson(reqJson);
+    // Screenshots are counted as huge inputs by upstream token estimators and
+    // push a long session's compaction request over the input limit; a summary
+    // only needs the text, so drop every image part before forwarding.
+    if (isCompactionTurn) {
+      const stripped = stripCompactionImages(rawBody);
+      if (stripped !== rawBody) {
+        rawBody = stripped;
+        reqSize = rawBody.length;
+        try { reqJson = JSON.parse(rawBody.toString("utf8")); } catch {}
+      }
+    }
+    const compactionLike = isCompactionTurn || reqSize > 1000000;
     const toolHeuristics = !compactionLike;
     // Ask the upstream for its token counts even when the caller did not: usage
     // accounting is worthless without them, and the field is standard.

@@ -27,6 +27,7 @@ const SANDBOX_ENV = {
 
 let hits = []; // { model, n }
 let hitCount = 0;
+let lastRawBody = "";
 
 const ABRUPT_PREFIX = "Let me keep it simple and honest: the locale file blurbs are authored from the actual persona prompts, which I just";
 const ABRUPT_FULL = ABRUPT_PREFIX + " realized should live in the persona's own data and completed cleanly.";
@@ -682,9 +683,18 @@ const scenarios = {
       ]);
     }, 400);
   },
+  // Plain short answer for an ordinary (non-compaction) request that carries
+  // an image; keeps the tool-call heuristics from retrying it.
+  "t-ordinary": (req, res) => {
+    sse(res, [
+      '{"choices":[{"delta":{"content":"Ordinary reply."}}]}',
+      '{"choices":[{"delta":{},"finish_reason":"stop"}]}',
+      "[DONE]",
+    ]);
+  },
   // Context overflow arrives as HTTP 200 + an in-band context error; the same
   // body can never succeed, so the proxy must hand it over after one attempt.
-  "t-compaction-summary": (req, res) => {
+  "t-compaction-summary": (req, res, bodyObj) => {
     // A real compaction summary mentions code and braces. The code-dump
     // heuristic must not treat that as a cut when the request carries no tools.
     const summary = (
@@ -755,6 +765,7 @@ const mock = createServer((req, res) => {
     let model = "?";
     let bodyObj = null;
     try { bodyObj = JSON.parse(body); model = bodyObj.model; } catch {}
+    lastRawBody = body;
     hits.push(model);
     const fn = scenarios[model];
     if (!fn) { res.writeHead(404); res.end("no scenario"); return; }
@@ -1207,6 +1218,42 @@ mock.listen(MOCK_PORT, "127.0.0.1", async () => {
     }).then((x) => x.text());
     const [d1, d2] = await Promise.all([dedupeReq(), dedupeReq()]);
     check("Z27d: identical in-flight compaction requests share one generation", hitCount === 1 && textOf(d1).includes("Deduped compaction summary") && textOf(d2).includes("Deduped compaction summary"), `hits=${hitCount} d1=${JSON.stringify(d1.slice(0, 140))} d2=${JSON.stringify(d2.slice(0, 140))}`);
+
+    // Compaction requests drop every image part before going upstream
+    // (screenshots count as huge token inputs and overflow the input limit).
+    hitCount = 0;
+    lastRawBody = "";
+    r = await readSSE("/v1/chat/completions", {
+      model: "t-compaction-summary",
+      stream: true,
+      max_tokens: 32768,
+      messages: [
+        { role: "user", content: [
+          { type: "text", text: "screenshot" },
+          { type: "image_url", image_url: { url: "data:image/png;base64," + "C".repeat(100000) } },
+        ] },
+        { role: "assistant", content: "seen" },
+        { role: "user", content: "You MUST summarize the conversation above into a structured summary that will be given to another agent to resume the work." },
+      ],
+    }, BUFFER_PORT);
+    check("Z27e: compaction request drops images", hitCount === 1 && !lastRawBody.includes("image_url") && lastRawBody.includes("[image omitted during compaction]"), `hits=${hitCount} hasImage=${lastRawBody.includes("image_url")}`);
+
+    // A regular request keeps its images untouched.
+    hitCount = 0;
+    lastRawBody = "";
+    r = await readSSE("/v1/chat/completions", {
+      model: "t-ordinary",
+      stream: true,
+      max_tokens: 32768,
+      messages: [
+        { role: "user", content: [
+          { type: "text", text: "screenshot" },
+          { type: "image_url", image_url: { url: "data:image/png;base64," + "D".repeat(100000) } },
+        ] },
+        { role: "user", content: "ordinary turn" },
+      ],
+    }, BUFFER_PORT);
+    check("Z27f: ordinary request keeps its images", hitCount === 1 && lastRawBody.includes("image_url") && !lastRawBody.includes("image omitted during compaction"), `hits=${hitCount} hasImage=${lastRawBody.includes("image_url")}`);
 
     // ---- key pool + usage accounting (streaming proxy) ----
     const api = `http://127.0.0.1:${PROXY_PORT}`;
