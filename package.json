@@ -1,0 +1,25 @@
+{
+  "name": "coralbricks-proxy",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Coralbricks in OpenCode: an OpenAI-compatible Coralbricks proxy with a key pool and retries, plus a Desktop usage panel — one install.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./server": "./index.js",
+    "./gui-experimental": "./gui/plugin.toml"
+  },
+  "files": [
+    "index.js",
+    "gui",
+    "gui-experimental.cjs",
+    "opencode.coralbricks.json",
+    "README.md"
+  ],
+  "scripts": {
+    "start": "node index.js",
+    "test": "node test/run-tests.mjs"
+  },
+  "license": "MIT"
+}

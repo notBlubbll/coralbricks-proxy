@@ -1094,6 +1094,52 @@ function seriesReport(windowKey = "24h", bucketOverride = 0, slot) {
   };
 }
 
+// Time-binned usage for the Desktop tab's "Over time" strip: the same records
+// as /usage/series, folded into `binCount` even buckets that name their
+// token-dominant model (the panel colours bars by model family). Same window
+// starts as usageReport; "all" is not accepted here (the panel asks for 30d).
+function panelSeriesReport(windowName = "24h", binCount = 36) {
+  const now = Date.now();
+  const d = new Date(now);
+  const starts = {
+    "24u": Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
+    "24h": now - 24 * 60 * 60 * 1000,
+    "7d": now - 7 * 24 * 60 * 60 * 1000,
+    "30d": now - 30 * 24 * 60 * 60 * 1000,
+  };
+  const since = Object.prototype.hasOwnProperty.call(starts, windowName) ? starts[windowName] : undefined;
+  if (since === undefined) return null;
+  const bins = Math.max(1, Math.min(120, Math.round(Number(binCount) || 36)));
+  const binMs = Math.max(1, now - since) / bins;
+  const out = { window: windowName, from: since, to: now, binMs, bins: [] };
+  for (let i = 0; i < bins; i++) {
+    out.bins.push({ start: since + i * binMs, end: since + (i + 1) * binMs, requests: 0, tokens: 0, cost: 0, model: null });
+  }
+  const byModel = new Array(bins);
+  for (const r of usage.records) {
+    if (r.t < since || r.t > now) continue;
+    const bi = Math.min(bins - 1, Math.floor((r.t - since) / binMs));
+    if (bi < 0) continue;
+    const b = out.bins[bi];
+    const tokens = (r.i || 0) + (r.o || 0);
+    b.requests += r.n || 1;
+    b.tokens += tokens;
+    b.cost += recordCost(r);
+    const models = (byModel[bi] ||= {});
+    models[r.m] = (models[r.m] || 0) + tokens;
+  }
+  out.bins.forEach((b, i) => {
+    b.cost = +b.cost.toFixed(6);
+    let best = null;
+    let bestTokens = -1;
+    for (const [m, tokens] of Object.entries(byModel[i] || {})) {
+      if (tokens > bestTokens) { bestTokens = tokens; best = m; }
+    }
+    b.model = best;
+  });
+  return out;
+}
+
 loadUsage();
 
 // ---------- SSE eventizer ----------
@@ -1619,8 +1665,44 @@ function pickResponseHeaders(upstreamHeaders, retryCount) {
   return h;
 }
 
+// Live status, shared by GET /status and the Desktop tab's status RPC.
+function statusReport(upstreamBase = (globalThis.__coralbricksUpstreamBase || process.env.CORALBRICKS_PROXY_UPSTREAM || UPSTREAM_DEFAULT)) {
+  let best = null;
+  const sessions = {};
+  for (const s of proxyState.streams.values()) {
+    if (!best || s.retries > best.retries || (s.retries === best.retries && s.updated > best.updated)) best = s;
+    if (s.sessionId) {
+      const cur = sessions[s.sessionId];
+      if (!cur || s.retries > cur.retries || (s.retries === cur.retries && s.updated > cur.updated)) {
+        sessions[s.sessionId] = { retries: s.retries, attempts: s.attempts, status: s.status ?? null, model: s.model, updated: s.updated, key: s.keySlot || 0, reqId: s.reqId || null };
+      }
+    }
+  }
+  const live = liveSessionCounts();
+  return {
+    proxy: "coralbricks-proxy",
+    upstream: upstreamBase,
+    active: proxyState.active,
+    streams: proxyState.streams.size,
+    retries: best ? best.retries : 0,
+    attempts: best ? best.attempts : 0,
+    model: best ? best.model : null,
+    updated: proxyState.updated,
+    sessions,
+    recentErrors,
+    keys: keyPool.length,
+    keySlots: keyPool.map((k, i) => ({ index: i + 1, hint: maskKey(k), name: keyNames[i] || null, sessions: live[i] || 0 })),
+    usage: {
+      since: usage.since,
+      today: windowStats(null, Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate())),
+      lifetime: usage.lifetime,
+    },
+  };
+}
+
 // ---------- the proxy server ----------
 async function startServer(upstreamBase, port, mode) {
+  globalThis.__coralbricksUpstreamBase = upstreamBase;
   async function handle(req, res) {
     const started = Date.now();
     const pathAndQuery = req.url || "/";
@@ -1761,37 +1843,7 @@ async function startServer(upstreamBase, port, mode) {
     }
 
     if (pathname === "/status" || pathname === "/status/") {
-      let best = null;
-      const sessions = {};
-      for (const s of proxyState.streams.values()) {
-        if (!best || s.retries > best.retries || (s.retries === best.retries && s.updated > best.updated)) best = s;
-        if (s.sessionId) {
-          const cur = sessions[s.sessionId];
-          if (!cur || s.retries > cur.retries || (s.retries === cur.retries && s.updated > cur.updated)) {
-            sessions[s.sessionId] = { retries: s.retries, attempts: s.attempts, status: s.status ?? null, model: s.model, updated: s.updated, key: s.keySlot || 0, reqId: s.reqId || null };
-          }
-        }
-      }
-      const live = liveSessionCounts();
-      return sendJson(200, {
-        proxy: "coralbricks-proxy",
-        upstream: upstreamBase,
-        active: proxyState.active,
-        streams: proxyState.streams.size,
-        retries: best ? best.retries : 0,
-        attempts: best ? best.attempts : 0,
-        model: best ? best.model : null,
-        updated: proxyState.updated,
-        sessions,
-        recentErrors,
-        keys: keyPool.length,
-        keySlots: keyPool.map((k, i) => ({ index: i + 1, hint: maskKey(k), name: keyNames[i] || null, sessions: live[i] || 0 })),
-        usage: {
-          since: usage.since,
-          today: windowStats(null, Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate())),
-          lifetime: usage.lifetime,
-        },
-      });
+      return sendJson(200, statusReport(upstreamBase));
     }
     proxyState.active++;
     proxyState.updated = Date.now();
@@ -3297,9 +3349,43 @@ async function startServer(upstreamBase, port, mode) {
   }
 }
 
+// ---- desktop panel RPC ------------------------------------------------------
+// The Desktop tab (gui/) reads the same reports as the HTTP routes over the
+// server RPC instead of a loopback fetch. Registered on every plugin load; all
+// runtime state lives in globalThis.__coralbricks* slots, so the handlers work
+// whichever module copy registered them.
+const obj = { type: "object", additionalProperties: true };
+
+export const CoralbricksRpc = {
+  id: "coralbricks.panel",
+  events: {},
+  methods: {
+    usage: { input: obj, output: obj },
+    status: { input: obj, output: obj },
+    series: { input: obj, output: obj },
+  },
+};
+
 export default {
   id: "coralbricks-proxy",
   async setup(ctx) {
+    // OpenCode's RPC output validator rejects `undefined` values inside nested
+    // objects (rpc.invalid_output), unlike JSON.stringify over HTTP, so round-trip.
+    const jsonSafe = (value) => JSON.parse(JSON.stringify(value));
+    try {
+      if (ctx?.rpc?.register) {
+        await ctx.rpc.register(CoralbricksRpc, {
+          usage: async () => jsonSafe(usageReport()),
+          status: async () => jsonSafe(statusReport()),
+          series: async (input) => {
+            const report = panelSeriesReport(input?.window, input?.bins);
+            return report ? jsonSafe(report) : {};
+          },
+        });
+      }
+    } catch (e) {
+      log(`could not register the RPC surface: ${e?.stack || e}`);
+    }
     startServer(process.env.CORALBRICKS_PROXY_UPSTREAM || UPSTREAM_DEFAULT, Number(process.env.CORALBRICKS_PROXY_PORT) || PORT_DEFAULT, "plugin")
       .catch((e) => log(`startServer failed: ${e?.stack || e}`));
   },

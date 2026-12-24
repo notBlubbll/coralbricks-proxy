@@ -45,8 +45,9 @@ plugin directory:
 
 ```
 ~/.config/opencode/plugins/coralbricks-proxy/
-  index.js              # server: the proxy, key pool, usage accounting
-  gui-experimental.cjs  # desktop: the Coralbricks usage panel + working pill
+  index.js              # server: the proxy, key pool, usage accounting, panel RPC
+  package.json          # points Desktop's ./gui-experimental at gui/plugin.toml
+  gui/                  # desktop: the Coralbricks usage panel (plugin.toml format)
   keys.json             # real keys (git-ignored)
 ```
 
@@ -346,16 +347,25 @@ delivered).
 
 ## Usage panel
 
-`gui-experimental.cjs` (shipped in this same package) is an OpenCode Desktop
-GUI plugin (experimental `gui-experimental.cjs` API) that adds a
-**Coralbricks usage** side panel: a stacked per-key bar chart of
-requests/tokens/cost over 24u / 24h / 7d / 30d / all, summary cards, a per-key
-legend, a sessions overview (which session uses which key, with the routed
-session marked `(this)` and its state), a keys manager (show / edit / remove /
-add, pin to session) and a per-model table. It also shows the working timer
-plus retry state as a composer pill. The Desktop loads the bundle from this
-package's directory; after installing or changing it, restart the desktop
-window.
+`gui/` is the OpenCode Desktop GUI part in the `plugin.toml` format (contract
+1.15, id `coralbricks`), the same framework prism-proxy and fasfas-proxy use.
+`package.json` points `./gui-experimental` at `./gui/plugin.toml`; `gui/init.js`
+registers the **Coralbricks** side panel (plus the command
+`Coralbricks: Show usage`) and refreshes every 5s over the server RPC
+`coralbricks.panel` (`usage`, `status`, `series`).
+
+The tab follows OpenCode's Context page layout: a header with the window's
+tokens, requests and cache hit plus the `Today | 24h | 7d | 30d | All` switch;
+a share rail and a "Tokens by model" treemap; an "Over time" strip
+(Requests / Tokens / Cost) binned from the proxy's usage log; expandable
+"Models" rows with a "Switch this session to ..." action; a "Keys" list (name,
+masked hint, live session count); and up to five "Recent errors" rows when
+`/status` has recorded upstream failures.
+
+The legacy `gui-experimental.cjs` (the old stacked per-key chart, keys
+manager and working pill) stays in the package for reference only: OpenCode
+Desktop no longer loads `.cjs` GUI bundles. Files under `gui/` are plain
+CommonJS (ES2021, no build step) and are loaded by Desktop as they are.
 
 ## Desktop working timer (optional)
 
@@ -379,10 +389,13 @@ That layout is no longer maintained — the panel now lives in this same package
 2. Delete `~/.config/opencode/plugins/coralbricks-usage/` once the panel works.
 3. Restart the desktop window so it loads the bundle from the new path.
 
-Unlike the prism equivalent, no `opencode service restart` is required here:
-this package has no RPC surface, the panel polls HTTP directly, and both the
-listener and all runtime state survive reloads (see "Reload survival" below).
-A plain `opencode reload` is enough for the server side.
+This package also exposes a small RPC surface (`coralbricks.panel`: `usage`,
+`status`, `series`) that the `gui/` panel calls through the Desktop's server
+connection. The handler closures read the same `globalThis.__coralbricks*`
+state that survives reloads, so later plugin reloads keep the panel working.
+The first install of the RPC code (or a change to the RPC method set) needs
+one `opencode service restart` so the host calls `setup(ctx)` again; a plain
+`opencode reload` is enough for the HTTP side.
 
 ## Reload survival
 

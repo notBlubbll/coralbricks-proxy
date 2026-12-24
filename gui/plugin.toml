@@ -1,0 +1,7 @@
+id = "coralbricks"
+name = "Coralbricks"
+version = "1.0.0"
+contract = "1.15"
+description = "Coralbricks proxy usage: tokens by model, spend over time, keys and recent errors"
+entry = "init.js"
+capabilities = ["server-rpc"]
