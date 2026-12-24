@@ -639,14 +639,13 @@ function loadKeys() {
       return { key: e.key, name: e.name || (n ? String(n).trim() : null) };
     });
   }
-  const seenKeys = new Set();
   const keys = [];
   const names = [];
   for (const e of [...fromEnv, ...fromFile]) {
     const k = String(e.key || "").trim();
     if (!k) continue;
-    if (seenKeys.has(k)) continue;
-    seenKeys.add(k);
+    // The same key string may sit in several named slots (e.g. the provider
+    // issued one key under two labels); keep every entry as written.
     keys.push(k);
     names.push(e.name ? String(e.name).trim() : null);
     if (keys.length >= MAX_KEYS) break;
@@ -1756,13 +1755,11 @@ async function startServer(upstreamBase, port, mode) {
         try { body = JSON.parse(Buffer.concat(chunks2).toString("utf8") || "{}"); } catch {}
         if (Array.isArray(body.keys)) {
           const normalized = body.keys.map(normalizeKeyEntry);
-          const seen = new Set();
           const ks = [];
           const ns = [];
           for (const e of normalized) {
             const k = String(e.key || "").trim();
-            if (!k || seen.has(k)) continue;
-            seen.add(k);
+            if (!k) continue;
             ks.push(k);
             ns.push(e.name || null);
             if (ks.length >= MAX_KEYS) break;
@@ -1795,7 +1792,6 @@ async function startServer(upstreamBase, port, mode) {
           log(`unpinned session ${body.unpin}`);
         } else if (typeof body.add === "string" && body.add.trim()) {
           const k = body.add.trim();
-          if (keyPool.includes(k)) return sendJson(409, { error: "key already configured" });
           if (keyPool.length >= MAX_KEYS) return sendJson(409, { error: `at most ${MAX_KEYS} keys` });
           keyPool.push(k);
           keyNames.push(body.name ? String(body.name).trim() : null);

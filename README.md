@@ -145,6 +145,10 @@ and shown in the usage panel. Manage them at runtime:
 Names are optional and backward compatible: a file with a plain string array
 loads exactly as before.
 
+Duplicate key values are allowed: each slot keeps its own name (pins address
+slots), so one credential issued under two labels can occupy two slots, e.g.
+`POST /keys {"keys":["cb_…","cb_…"],"names":["stv","bb"]}`.
+
 ## Usage tracking
 
 Every successful request appends one record to `.coralbricks-usage.jsonl`
