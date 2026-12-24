@@ -196,6 +196,24 @@ Bucket size defaults to 1h for `24u`/`24h`, 6h for `7d`, 1d for `30d`/`all`
 This is what the usage panel draws as a stacked per-key bar
 chart.
 
+### Decision models (clef-2)
+
+CoralBricks also serves **Clef 2** (`clef-2`), a multimodal decision model that
+answers typed questions with probabilities instead of generating text. It is
+not a chat model: `POST /v1/chat/completions` with `clef-2` answers
+`400 model 'clef-2' does not serve chat; send its requests to POST /v1/systemone`.
+The proxy passes `POST /v1/systemone` through to the upstream unchanged (same
+key pool, same retry behaviour), and records its usage: the SystemOne response
+reports `usage.input_tokens` / `usage.output_tokens` (instead of
+`prompt_tokens` / `completion_tokens`), which the proxy now reads, priced at
+$0.06 per 1M input tokens (cached read the same, output not billed). The
+response's `model` is `clef-2-bf16`, while usage is recorded under the requested
+id `clef-2`.
+
+A worked example — Clef 2 as an OpenAI `omni-moderation-latest`-style moderator
+behind a chat-completions shim — lives in
+[coralbricks-moderation-test](https://github.com/notBlubbll/coralbricks-moderation-test).
+
 ## Behavior
 
 **Pre-commit** (nothing has been sent to the client yet): every upstream event

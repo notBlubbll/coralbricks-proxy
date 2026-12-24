@@ -777,6 +777,10 @@ const PRICING_DEFAULT = {
   "coralbricks/deepseek-v4.1-flash-abliterated-value": { in: 0.10, out: 0.40, cached: 0.013 },
   "amazon-ergo-1.0-value": { in: 0.30, out: 0.90, cached: 0.009 },
   "coralbricks/amazon-ergo-1.0-value": { in: 0.30, out: 0.90, cached: 0.009 },
+  // Decision model (POST /v1/systemone; billed on input only, cached read same
+  // as input). The gateway answers with model "clef-2-bf16" but the request
+  // model id recorded in usage is clef-2.
+  "clef-2": { in: 0.06, out: 0, cached: 0.06 },
 };
 function parsePricing(src) {
   const out = {};
@@ -906,8 +910,8 @@ function parseUsageFromText(text) {
     while ((m = re.exec(text))) last = Number(m[1]);
     return last;
   };
-  const prompt = num("prompt_tokens");
-  const completion = num("completion_tokens");
+  const prompt = num("prompt_tokens") ?? num("input_tokens");
+  const completion = num("completion_tokens") ?? num("output_tokens");
   if (prompt == null && completion == null) return null;
   return { prompt: prompt || 0, completion: completion || 0, reasoning: num("reasoning_tokens") || 0, cached: num("cached_tokens") || 0 };
 }
