@@ -692,6 +692,35 @@ const scenarios = {
       "[DONE]",
     ]);
   },
+  // Long prose report with semicolons and braces: not a code dump, must be
+  // delivered straight away (regression for the abliterated report give-up).
+  "t-long-prose": (req, res) => {
+    const para = "The handler reads the flags at 0x14024a5ac; if `{ flags & 1 }` is set it returns 0. ";
+    const report = "## Report\n\n" + para.repeat(30) + "Conclusion: the behaviour is verified.";
+    sse(res, [
+      `{"choices":[{"delta":{"content":${JSON.stringify(report)}}}]}`,
+      '{"choices":[{"delta":{},"finish_reason":"stop"}]}',
+      "[DONE]",
+    ]);
+  },
+  // Prose ending with a closed fenced code block is a complete answer.
+  "t-long-prose-fence": (req, res) => {
+    const body = "Here is the analysis. " + "It checks the flag and reports the result; the path is clear. ".repeat(40) + "\n\n```\nreturn true\n```";
+    sse(res, [
+      `{"choices":[{"delta":{"content":${JSON.stringify(body)}}}]}`,
+      '{"choices":[{"delta":{},"finish_reason":"stop"}]}',
+      "[DONE]",
+    ]);
+  },
+  // Flagged by the completeness heuristics on every attempt: after one retry
+  // the proxy delivers the answer instead of giving up after many retries.
+  "t-stubborn-abrupt": (req, res) => {
+    sse(res, [
+      `{"choices":[{"delta":{"content":${JSON.stringify(ABRUPT_PREFIX)}}}]}`,
+      '{"choices":[{"delta":{},"finish_reason":"stop"}]}',
+      "[DONE]",
+    ]);
+  },
   // Context overflow arrives as HTTP 200 + an in-band context error; the same
   // body can never succeed, so the proxy must hand it over after one attempt.
   "t-compaction-summary": (req, res, bodyObj) => {
@@ -1254,6 +1283,37 @@ mock.listen(MOCK_PORT, "127.0.0.1", async () => {
       ],
     }, BUFFER_PORT);
     check("Z27f: ordinary request keeps its images", hitCount === 1 && lastRawBody.includes("image_url") && !lastRawBody.includes("image omitted during compaction"), `hits=${hitCount} hasImage=${lastRawBody.includes("image_url")}`);
+
+    // Long prose containing braces/semicolons is an answer, not a code dump.
+    hitCount = 0;
+    r = await readSSE("/v1/chat/completions", {
+      model: "t-long-prose",
+      stream: true,
+      max_tokens: 32768,
+      messages: [{ role: "user", content: "Write the analysis report." }],
+    }, BUFFER_PORT);
+    check("Z27g: long prose with braces/semicolons is delivered without retry", hitCount === 1 && textOf(r.text).includes("Conclusion: the behaviour is verified.") && r.text.includes("[DONE]"), `hits=${hitCount} text=${JSON.stringify(textOf(r.text).slice(0, 160))}`);
+
+    // A closed code fence at the end of an answer is complete, not a cut.
+    hitCount = 0;
+    r = await readSSE("/v1/chat/completions", {
+      model: "t-long-prose-fence",
+      stream: true,
+      max_tokens: 32768,
+      messages: [{ role: "user", content: "Analyze and show the return statement." }],
+    }, BUFFER_PORT);
+    check("Z27h: answer ending with a closed code fence is delivered", hitCount === 1 && textOf(r.text).includes("return true") && r.text.includes("[DONE]"), `hits=${hitCount} text=${JSON.stringify(textOf(r.text).slice(0, 160))}`);
+
+    // If the heuristics keep flagging every attempt, deliver after one retry.
+    hitCount = 0;
+    const hitsBeforeStubborn = hits.length;
+    r = await readSSE("/v1/chat/completions", {
+      model: "t-stubborn-abrupt",
+      stream: true,
+      max_tokens: 32768,
+      messages: [{ role: "user", content: "Answer in one sentence." }],
+    }, BUFFER_PORT);
+    check("Z27i: repeated heuristic flags deliver the answer after one retry", hits.length - hitsBeforeStubborn === 2 && textOf(r.text) === ABRUPT_PREFIX && !textOf(r.text).includes("giving up") && r.text.includes("[DONE]"), `hits=${hits.length - hitsBeforeStubborn} text=${JSON.stringify(textOf(r.text).slice(0, 160))}`);
 
     // ---- key pool + usage accounting (streaming proxy) ----
     const api = `http://127.0.0.1:${PROXY_PORT}`;

@@ -290,6 +290,8 @@ function looksIncomplete(text) {
   const t = String(text).trimEnd();
   if (t.length < 80) return false;
   if (((t.match(/```/g) || []).length % 2) === 1) return true; // unclosed code fence
+  // A closed fenced block ends with a backtick too, but that is a complete answer.
+  if (t.endsWith("```")) return false;
   const last = t[t.length - 1];
   if (/[.!?…"'”’)\]}»]/.test(last)) return false;
   if (/[(\[{]/.test(last)) return true;
@@ -299,17 +301,35 @@ function looksIncomplete(text) {
   return /[A-Za-z0-9,;:_`\-\u2010-\u2015\u2212]/.test(last);
 }
 
+// One line that looks like source code rather than prose mentioning code.
+function looksLikeCodeLine(line) {
+  const s = String(line).trim();
+  if (!s) return false;
+  if (s.length > 240) return false; // a long sentence with a semicolon is prose
+  if (/^(?:const|let|var|function|class|import|export|return|if|for|while|switch|case|try|catch|else|throw|await|async|public|private|protected|static|interface|type|enum|def|from|using|namespace|package|struct|impl|fn|pub|use|mod)\b/.test(s)) return true;
+  if (/^(?:else\s*)?\{$|^\}$/.test(s)) return true;
+  if (/^[)}\].,;]+$/.test(s)) return true;
+  if (/[;{}]\s*$/.test(s) && !/[.!?]\s*$/.test(s) && /[=();{}[\]]/.test(s)) return true;
+  return false;
+}
+
 // A large code/file dump that stops at a closing brace can still be a partial
 // file. Treat it as a cut (one retry; no-progress guard stops repeats).
+// Long prose that merely contains braces or semicolons (a report, an analysis)
+// is NOT a code dump: the fallback requires code-shaped lines.
 function looksLikePartialCode(text) {
   const t = String(text);
   if (t.length < 1500) return false;
   const hasFile = /(^|\n)[A-Za-z]:\\[^\n]+\.(?:ts|tsx|js|jsx|py|cs|cpp|h|json|md)\b/.test(t)
     || /(^|\n)\/[^\n]+\.(?:ts|tsx|js|jsx|py|cs|cpp|h|json|md)\b/.test(t);
   if (hasFile || t.includes("< | DSML |") || t.includes("</ | DSML |")) return true;
-  // Fallback: any large code-like output (braces/semicolons) that stopped.
-  // The no-progress guard limits this to one extra retry.
-  return /[{};]/.test(t);
+  // Fallback: a real code-shaped block. Most non-empty lines must be code
+  // lines, and there must be several of them.
+  const lines = t.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (lines.length < 10) return false;
+  let codeLines = 0;
+  for (const l of lines) if (looksLikeCodeLine(l)) codeLines++;
+  return codeLines >= 8 && codeLines / lines.length >= 0.5;
 }
 
 // The model sometimes writes a tool call as text ("edit C:\...", "write ...",
@@ -2288,6 +2308,9 @@ async function startServer(upstreamBase, port, mode) {
     let continuationPrefix = null;
     let continuationAttempts = 0;
     const MAX_CONTINUATION = 3;
+    // Buffer mode: how many times a finished answer was rejected only by the
+    // completeness heuristics. Retry once, then deliver instead of giving up.
+    let heuristicAbruptCount = 0;
     // Shrink the prompt after a context-overflow error. Returns true when the
     // body changed and the attempt can be retried with it.
     const retrimForContext = () => {
@@ -2859,15 +2882,18 @@ async function startServer(upstreamBase, port, mode) {
             // tool_calls even though no structured tool call was sent. Treat
             // it like a code dump: retry, then hand off any real tool call.
             const bareEdit = toolHeuristics && BUFFER_UNTIL_COMPLETE && looksLikeBarePathEdit(combined);
+            const incomplete = looksIncomplete(combined);
             const abrupt = (finishReason === "stop" || finishReason === "length" || finishReason === "tool_calls")
               && !compactionLike
-              && (looksIncomplete(combined) || codeDump || textTool || bareEdit);
+              && (incomplete || codeDump || textTool || bareEdit);
             // A prior Read/tool call in the same turn must not block a code
             // dump continuation; the retry may reproduce the text or hand off
             // a new tool call.
             const allowAfterToolCalls = codeDump && (finishReason === "stop" || finishReason === "length");
             if (abrupt && BUFFER_UNTIL_COMPLETE && !sawToolCalls && !syntheticToolCall) {
               bufferAbrupt = true;
+              const reasons = [incomplete && "looksIncomplete", codeDump && "codeDump", textTool && "textTool", bareEdit && "bareEdit"].filter(Boolean).join("+");
+              log(`buffered answer flagged incomplete (${reasons}, ${combined.length} chars)`);
               return null;
             }
             if (abrupt && (!sawToolCalls || allowAfterToolCalls) && sentContent.length > 0 && continuationAttempts < MAX_CONTINUATION
@@ -2914,11 +2940,14 @@ async function startServer(upstreamBase, port, mode) {
             if (BUFFER_UNTIL_COMPLETE && !sawFinish && !sawToolCalls && !syntheticToolCall) {
               const combined = sentContent;
               const dsmlText = hasDsmlMarkers(combined);
-              if (!compactionLike
-                  && (looksIncomplete(combined)
-                    || (toolHeuristics && !dsmlText && (looksLikePartialCode(combined) || looksLikeTextToolCall(combined)))
-                    || (toolHeuristics && looksLikeBarePathEdit(combined)))) {
+              const incomplete = looksIncomplete(combined);
+              const partialCode = toolHeuristics && !dsmlText && looksLikePartialCode(combined);
+              const textTool = toolHeuristics && !dsmlText && looksLikeTextToolCall(combined);
+              const bareEdit = toolHeuristics && looksLikeBarePathEdit(combined);
+              if (!compactionLike && (incomplete || partialCode || textTool || bareEdit)) {
                 bufferAbrupt = true;
+                const reasons = [incomplete && "looksIncomplete", partialCode && "codeDump", textTool && "textTool", bareEdit && "bareEdit"].filter(Boolean).join("+");
+                log(`buffered answer flagged incomplete before [DONE] (${reasons}, ${combined.length} chars)`);
                 return null;
               }
             }
@@ -3082,6 +3111,25 @@ async function startServer(upstreamBase, port, mode) {
           if (!bailed) lastFailure = `buffered stream failed (sawDone=${sawDone} sawFinish=${sawFinish} abrupt=${bufferAbrupt} failed=${bufferFailed} dsml=${unconvertibleDsml} incompleteEdit=${incompleteEdit} err=${lastErr?.message || lastErr || "none"})`;
           log(`req ${pathAndQuery}: buffered stream failed; retrying (${lastFailure})`);
           noteUpstreamError("buffered-stream", lastFailure, { attempt });
+          // A finished answer rejected only by the completeness heuristics
+          // (code-dump / looks-incomplete): retry once so the model can produce
+          // a tool call or a cleaner ending, then deliver this answer rather
+          // than discarding it until give-up.
+          if (bufferAbrupt && !bailed) {
+            heuristicAbruptCount++;
+            if (heuristicAbruptCount >= 2) {
+              ensureStreamHeaders({}, retryCount);
+              if (!sawFinish) buffered.push(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`);
+              buffered.push("data: [DONE]\n\n");
+              finishDedupe({ chunks: buffered.map((c) => String(c)), retries: retryCount });
+              for (const chunk of buffered) { try { rawWrite(chunk); } catch {} }
+              endStream();
+              try { up.destroy(); } catch {}
+              recordUsageOnce();
+              log(`req ${pathAndQuery}: heuristic flagged a finished answer ${heuristicAbruptCount} times — delivering it`);
+              return;
+            }
+          }
           // A compaction summary that was cut mid-way is still a useful
           // summary. Deliver what arrived (with a synthetic finish) instead of
           // retrying a 700k-token prompt for minutes; the client can move on.
