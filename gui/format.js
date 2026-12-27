@@ -101,6 +101,7 @@ const KNOWN_NAMES = {
   "deepseek-v4.1-flash-uncensored": "DeepSeek V4.1 Flash Uncensored",
   "amazon-ergo-1.0-value": "Amazon Ergo 1.0 Value",
   "amazon-ergo": "Amazon Ergo",
+  "qwen4-35b-a3b-abliterated-value": "Qwen4 35B A3B Abliterated Value",
 };
 
 const PATTERNS = [

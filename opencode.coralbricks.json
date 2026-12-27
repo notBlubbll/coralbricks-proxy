@@ -42,6 +42,18 @@
         "variants": [
           { "id": "high", "settings": { "reasoningEffort": "high" } }
         ]
+      },
+      "coralbricks/qwen4-35b-a3b-abliterated-value": {
+        "name": "Qwen4 35B A3B Abliterated Value",
+        "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+        "compatibility": { "reasoningField": "reasoning" },
+        "limit": { "context": 1048576, "output": 32768 },
+        "variants": [
+          { "id": "low", "settings": { "reasoningEffort": "low" } },
+          { "id": "high", "settings": { "reasoningEffort": "high" } },
+          { "id": "xhigh", "settings": { "reasoningEffort": "max" } },
+          { "id": "max", "settings": { "reasoningEffort": "max" } }
+        ]
       }
     }
   }

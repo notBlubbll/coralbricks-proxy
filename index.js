@@ -797,6 +797,8 @@ const PRICING_DEFAULT = {
   "coralbricks/deepseek-v4.1-flash-abliterated-value": { in: 0.10, out: 0.40, cached: 0.013 },
   "amazon-ergo-1.0-value": { in: 0.30, out: 0.90, cached: 0.009 },
   "coralbricks/amazon-ergo-1.0-value": { in: 0.30, out: 0.90, cached: 0.009 },
+  "qwen4-35b-a3b-abliterated-value": { in: 0.03, out: 0.1125, cached: 0.00375 },
+  "coralbricks/qwen4-35b-a3b-abliterated-value": { in: 0.03, out: 0.1125, cached: 0.00375 },
   // Decision model (POST /v1/systemone; billed on input only, cached read same
   // as input). The gateway answers with model "clef-2-bf16" but the request
   // model id recorded in usage is clef-2.

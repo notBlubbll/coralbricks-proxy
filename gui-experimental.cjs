@@ -128,6 +128,8 @@ const MODEL_NAMES = {
   "deepseek-v4.1-flash-abliterated": "DeepSeek V4.1 FlashA(paid)",
   "coralbricks/amazon-ergo-1.0-value": "Amazon Ergo 1.0 Value",
   "amazon-ergo-1.0-value": "Amazon Ergo 1.0 Value",
+  "coralbricks/qwen4-35b-a3b-abliterated-value": "Qwen4 35B A3B Abliterated Value",
+  "qwen4-35b-a3b-abliterated-value": "Qwen4 35B A3B Abliterated Value",
 };
 const displayModel = (id) => MODEL_NAMES[id] || String(id || "");
 

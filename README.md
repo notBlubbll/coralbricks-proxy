@@ -18,6 +18,7 @@ upstream returns its token counts.
 > - `coralbricks/deepseek-v4.1-flash-value`
 > - `coralbricks/deepseek-v4.1-flash-abliterated-value`
 > - `coralbricks/amazon-ergo-1.0-value`
+> - `coralbricks/qwen4-35b-a3b-abliterated-value`
 > (all 1,048,576 context). Reasoning efforts: `/v1/models` advertises
 > **low / high / max** (ergo: **high** only), with `none` disabling thinking.
 > **`xhigh` is accepted (HTTP 200) but not advertised** — measured
