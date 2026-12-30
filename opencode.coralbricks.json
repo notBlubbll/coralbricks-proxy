@@ -36,6 +36,7 @@
       },
       "coralbricks/glm-5.4-value": {
         "name": "GLM 5.4 V",
+        "cost": { "input": 0.28, "output": 0.88, "cache": { "read": 0.052, "write": 0 } },
         "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
         "compatibility": { "reasoningField": "reasoning" },
         "limit": { "context": 1048576, "output": 32768 },
@@ -48,6 +49,7 @@
       },
       "coralbricks/glm-5.4-abliterated-value": {
         "name": "GLM 5.4 AV",
+        "cost": { "input": 0.40, "output": 1.26, "cache": { "read": 0.074, "write": 0 } },
         "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
         "compatibility": { "reasoningField": "reasoning" },
         "limit": { "context": 1048576, "output": 32768 },
