@@ -117,6 +117,7 @@ function buildView({ usage, status, series, win = "24h", timeMode = "tokens", co
     rows.push({
       id,
       name: displayName(id),
+      switchId: u.switchIds?.[id] || id,
       family: familyOf(id),
       tokens,
       requests: st.requests,

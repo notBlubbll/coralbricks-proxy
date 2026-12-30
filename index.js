@@ -822,13 +822,41 @@ function parsePricing(src) {
   }
   return out;
 }
-const PRICING = { ...PRICING_DEFAULT, ...parsePricing(process.env.CORALBRICKS_PROXY_PRICING || "") };
+// Usage has one bucket per model, regardless of how the caller spelled it.
+function usageModel(id) {
+  if (!id || id === "?") return "?";
+  return "coralbricks/" + String(id).replace(/^(?:coralbricks\/)+/, "");
+}
+const overrides = parsePricing(process.env.CORALBRICKS_PROXY_PRICING || "");
+const PRICING = { ...PRICING_DEFAULT, ...overrides };
+for (const [id, price] of Object.entries(overrides)) PRICING[usageModel(id)] = price;
+
+function normalizeRecord(rec) {
+  const id = usageModel(rec.m);
+  // The desktop switch action requires the configured ID. Some installations
+  // use bare IDs; preserve that distinction separately from the usage key.
+  if (rec.m !== id && rec.m === id.slice("coralbricks/".length)) rec.bare = true;
+  rec.m = id;
+}
+
+function normalizeUsage() {
+  for (const rec of usage.records) normalizeRecord(rec);
+  const merged = {};
+  for (const [raw, stats] of Object.entries(usage.lifetime)) {
+    const id = usageModel(raw);
+    const totals = merged[id] ||= {};
+    for (const [field, n] of Object.entries(stats)) {
+      if (Number.isFinite(n)) totals[field] = (totals[field] || 0) + n;
+    }
+  }
+  usage.lifetime = merged;
+}
 
 // Cost of one record. Cached prompt tokens are billed at the cached-read rate
 // instead of the full input rate. An upstream-reported positive cost wins.
 function recordCost(r) {
   if (typeof r.usd === "number" && r.usd > 0) return r.usd;
-  const p = PRICING[r.m];
+  const p = PRICING[r.m] || PRICING[r.m.replace(/^coralbricks\//, "")];
   if (!p) return 0;
   const cached = Math.min(r.c || 0, r.i || 0);
   const fresh = Math.max(0, (r.i || 0) - cached);
@@ -870,6 +898,7 @@ function saveUsageSoon() {
 }
 
 function appendUsageRecord(rec) {
+  normalizeRecord(rec);
   usage.records.push(rec);
   try {
     try {
@@ -1044,6 +1073,13 @@ function usageReport() {
     }
   }
   out.lifetime = usage.lifetime;
+  // Prefer a prefixed switch target when both spellings have been used.
+  out.switchIds = {};
+  for (const rec of usage.records) {
+    if (!rec.bare || !out.switchIds[rec.m]) {
+      out.switchIds[rec.m] = rec.bare ? rec.m.slice("coralbricks/".length) : rec.m;
+    }
+  }
   return out;
 }
 
@@ -1170,6 +1206,7 @@ function panelSeriesReport(windowName = "24h", binCount = 36) {
 }
 
 loadUsage();
+normalizeUsage(); // Also migrate the in-memory ring retained across plugin reloads.
 
 // ---------- SSE eventizer ----------
 // Splits a byte stream into raw SSE events (terminated by a blank line),

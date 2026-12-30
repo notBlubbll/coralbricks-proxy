@@ -30,7 +30,7 @@ function notify(env, message) {
 
 function switchModel(env, row) {
   try {
-    env.Composer.SetModel("coralbricks", row.id);
+    env.Composer.SetModel("coralbricks", row.switchId || row.id);
     notify(env, `Switched this session to ${row.name}`);
   } catch {
     notify(env, `${row.name} isn't available right now`);
