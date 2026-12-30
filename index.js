@@ -787,6 +787,9 @@ const usage = (globalThis.__coralbricksUsage ||= { since: Date.now(), records: [
 // numbers are much lower and its per-request `cost` is 0, so this table is what
 // the usage report prices with.
 // Override with CORALBRICKS_PROXY_PRICING="model=in/out/cached,...".
+// Reference prices from https://models.dev/api.json → zai.models["glm-5.4"].cost.
+const GLM54_PRICE = { in: 1.40, out: 4.40, cached: 0.26 };
+const GLM54_IDS = new Set(["glm-5.4-value", "glm-5.4-abliterated-value"]);
 const PRICING_DEFAULT = {
   "deepseek-v4.1-flash-value": { in: 0.15, out: 0.60, cached: 0.003 },
   "deepseek-v4.1-flash-standard": { in: 0.15, out: 0.60, cached: 0.003 },
@@ -795,10 +798,7 @@ const PRICING_DEFAULT = {
   "coralbricks/deepseek-v4.1-flash-value": { in: 0.15, out: 0.60, cached: 0.003 },
   "deepseek-v4.1-flash-abliterated-value": { in: 0.10, out: 0.40, cached: 0.013 },
   "coralbricks/deepseek-v4.1-flash-abliterated-value": { in: 0.10, out: 0.40, cached: 0.013 },
-  "glm-5.4-value": { in: 0.28, out: 0.88, cached: 0.052 },
-  "coralbricks/glm-5.4-value": { in: 0.28, out: 0.88, cached: 0.052 },
-  "glm-5.4-abliterated-value": { in: 0.40, out: 1.26, cached: 0.074 },
-  "coralbricks/glm-5.4-abliterated-value": { in: 0.40, out: 1.26, cached: 0.074 },
+  ...Object.fromEntries([...GLM54_IDS].flatMap(id => [[id, GLM54_PRICE], [`coralbricks/${id}`, GLM54_PRICE]])),
   "amazon-ergo-1.0-value": { in: 0.30, out: 0.90, cached: 0.009 },
   "coralbricks/amazon-ergo-1.0-value": { in: 0.30, out: 0.90, cached: 0.009 },
   "qwen4-35b-a3b-abliterated-value": { in: 0.03, out: 0.1125, cached: 0.00375 },
@@ -853,10 +853,11 @@ function normalizeUsage() {
 }
 
 // Cost of one record. Cached prompt tokens are billed at the cached-read rate
-// instead of the full input rate. An upstream-reported positive cost wins.
+// instead of the full input rate. Both GLM 5.4 variants always use reference pricing.
 function recordCost(r) {
-  if (typeof r.usd === "number" && r.usd > 0) return r.usd;
-  const p = PRICING[r.m] || PRICING[r.m.replace(/^coralbricks\//, "")];
+  const bare = r.m.replace(/^coralbricks\//, "");
+  if (!GLM54_IDS.has(bare) && typeof r.usd === "number" && r.usd > 0) return r.usd;
+  const p = PRICING[r.m] || PRICING[bare];
   if (!p) return 0;
   const cached = Math.min(r.c || 0, r.i || 0);
   const fresh = Math.max(0, (r.i || 0) - cached);

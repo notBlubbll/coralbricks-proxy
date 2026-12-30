@@ -170,9 +170,13 @@ Token counts are the upstream's own (`usage` in the final chunk). If a model
 answers without usage the record is estimated from bytes and flagged `est`.
 Costs use the **OpenCode Go table for DeepSeek V4.1 Flash 1017** — input
 $0.15/M, output $0.60/M, cached $0.003/M (models.dev `opencode-go/deepseek-v4.1-flash`),
-so the report matches what the same model costs on opencode-go. The upstream
-`cost` field wins only when it reports a positive amount; coralbricks currently
-sends `0.0`. Override with
+so the report matches what the same model costs on opencode-go.
+
+GLM 5.4 V and AV share the [models.dev](https://models.dev/api.json) `zai/glm-5.4`
+reference rates: $1.40 input, $4.40 output and $0.26 cached input per million
+tokens. The proxy uses this snapshot for current and historical usage, even
+when Coralbricks reports a charge. Other models use a positive upstream cost
+when available. Override the price table with
 `CORALBRICKS_PROXY_PRICING="model=in/out/cached,..."`.
 
 `GET /status` keeps the shape the desktop working pill reads
