@@ -126,6 +126,8 @@ const MODEL_NAMES = {
   "deepseek-v4.1-flash": "DeepSeek V4.1 Flash(paid)",
   "coralbricks/deepseek-v4.1-flash-abliterated": "DeepSeek V4.1 FlashA(paid)",
   "deepseek-v4.1-flash-abliterated": "DeepSeek V4.1 FlashA(paid)",
+  "coralbricks/glm-5.4-value": "GLM 5.4 V",
+  "glm-5.4-value": "GLM 5.4 V",
   "coralbricks/glm-5.4-abliterated-value": "GLM 5.4 AV",
   "glm-5.4-abliterated-value": "GLM 5.4 AV",
   "coralbricks/amazon-ergo-1.0-value": "Amazon Ergo 1.0 Value",

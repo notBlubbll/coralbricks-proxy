@@ -99,6 +99,7 @@ const KNOWN_NAMES = {
   "deepseek-v4.1-flash": "DeepSeek V4.1 Flash",
   "deepseek-v4.1-flash-standard": "DeepSeek V4.1 Flash",
   "deepseek-v4.1-flash-uncensored": "DeepSeek V4.1 Flash Uncensored",
+  "glm-5.4-value": "GLM 5.4 V",
   "glm-5.4-abliterated-value": "GLM 5.4 AV",
   "amazon-ergo-1.0-value": "Amazon Ergo 1.0 Value",
   "amazon-ergo": "Amazon Ergo",

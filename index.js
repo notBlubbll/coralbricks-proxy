@@ -795,6 +795,8 @@ const PRICING_DEFAULT = {
   "coralbricks/deepseek-v4.1-flash-value": { in: 0.15, out: 0.60, cached: 0.003 },
   "deepseek-v4.1-flash-abliterated-value": { in: 0.10, out: 0.40, cached: 0.013 },
   "coralbricks/deepseek-v4.1-flash-abliterated-value": { in: 0.10, out: 0.40, cached: 0.013 },
+  "glm-5.4-value": { in: 0.28, out: 0.88, cached: 0.052 },
+  "coralbricks/glm-5.4-value": { in: 0.28, out: 0.88, cached: 0.052 },
   "glm-5.4-abliterated-value": { in: 0.40, out: 1.26, cached: 0.074 },
   "coralbricks/glm-5.4-abliterated-value": { in: 0.40, out: 1.26, cached: 0.074 },
   "amazon-ergo-1.0-value": { in: 0.30, out: 0.90, cached: 0.009 },
