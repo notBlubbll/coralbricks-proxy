@@ -34,6 +34,17 @@
           { "id": "max", "settings": { "reasoningEffort": "max" } }
         ]
       },
+      "coralbricks/glm-5.4-abliterated-value": {
+        "name": "GLM 5.4 AV",
+        "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+        "compatibility": { "reasoningField": "reasoning" },
+        "limit": { "context": 1048576, "output": 32768 },
+        "variants": [
+          { "id": "low", "settings": { "reasoningEffort": "low" } },
+          { "id": "high", "settings": { "reasoningEffort": "high" } },
+          { "id": "max", "settings": { "reasoningEffort": "max" } }
+        ]
+      },
       "coralbricks/amazon-ergo-1.0-value": {
         "name": "Amazon Ergo 1.0 Value",
         "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },

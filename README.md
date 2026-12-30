@@ -17,6 +17,7 @@ upstream returns its token counts.
 > coralbricks currently serves (among others):
 > - `coralbricks/deepseek-v4.1-flash-value`
 > - `coralbricks/deepseek-v4.1-flash-abliterated-value`
+> - `coralbricks/glm-5.4-abliterated-value` (GLM 5.4 AV; reasoning required, defaults to `max`)
 > - `coralbricks/amazon-ergo-1.0-value`
 > - `coralbricks/qwen4-35b-a3b-abliterated-value`
 > (all 1,048,576 context). Reasoning efforts: `/v1/models` advertises
